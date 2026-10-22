@@ -9,7 +9,7 @@ APK tiny, the art provably original, and - importantly for me - testable here. P
 | Feature | Where | Behaviour |
 |---|---|---|
 | **Capture** | `CelebrationDirector.Capture` | Attacker winds up and slams (squash on landing) -> "BONK!" popup, gold star burst, camera kick, haptic, comic bonk+boing sound -> victim spins away in a high arc back to base while time drops to 25% for ~0.3 s real-time -> attacker gloats and victim sulks via emote bubbles over their corners. |
-| **Token reaches home** | `TokenTrail` via `Fx.Spark` + `TokenHome` | Glowing spark trail during the last hop, then a seat-coloured + white confetti burst and an ascending bell arpeggio. |
+| **Token reaches home** | `Fx.Spark` (trail) + `CelebrationDirector.TokenHome` | Glowing spark trail during the last hop, then a seat-coloured + white confetti burst and an ascending bell arpeggio. |
 | **Player finishes** | `SeatFinished` | Rank badge popup ("1st!"), crown drops with three bounces onto their corner and stays, three fireworks, jingle, celebrate haptic; bots cheer or applaud with emotes. |
 | **Match win** | `StartPodium` | Camera flies to a podium stage; one pawn per player on gold/silver/bronze/wood blocks (heights from `PodiumLayout`), crown on the winner, fanfare, winner jumps and spins, others bob, confetti keeps falling. **Rematch** and **Main menu** buttons. |
 | **Emotes** | `EmoteSystem` + `EmoteArt` | 10 emotes (Laugh, Cry, Angry, Thumbs up, Shocked, Taunt, Clap, Heart, Cool, Sleepy) x 4 frames, drawn by an SDF rasteriser in `Ludo.Logic.Art`. Tap **Emote** (bottom right) any time, even mid-animation. 1.6 s per-seat cooldown. |
