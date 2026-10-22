@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Text;
 using Ludo.Logic;
+using Ludo.Logic.Audio;
 using Ludo.Logic.Bots;
 using UnityEngine;
 
@@ -20,6 +21,11 @@ namespace Ludo.Presentation
         DiceView dice;
         CameraRig rig;
         HudUI ui;
+        AudioManager audio;
+        EmoteSystem emotes;
+        CelebrationDirector director;
+        Fx fx;
+        bool[] active = new bool[Board.SeatCount];
         readonly bool[] isBot = new bool[Board.SeatCount];
         readonly IBot[] bots = new IBot[Board.SeatCount];
 
@@ -28,7 +34,8 @@ namespace Ludo.Presentation
 
         LudoGame Game => session.Game;
 
-        public void Begin(GameSession newSession, DiceStats diceStats, SaveData saveData, BoardView boardView, DiceView diceView, CameraRig cameraRig, HudUI gui)
+        public void Begin(GameSession newSession, DiceStats diceStats, SaveData saveData, BoardView boardView, DiceView diceView, CameraRig cameraRig, HudUI gui,
+                          AudioManager audioManager, EmoteSystem emoteSystem, CelebrationDirector celebrations, Fx effects)
         {
             StopAllCoroutines();
             session = newSession;
@@ -38,6 +45,11 @@ namespace Ludo.Presentation
             dice = diceView;
             rig = cameraRig;
             ui = gui;
+            audio = audioManager;
+            emotes = emoteSystem;
+            director = celebrations;
+            fx = effects;
+            director.Clear();
 
             for (int s = 0; s < Board.SeatCount; s++)
             {
@@ -45,11 +57,17 @@ namespace Ludo.Presentation
                 bots[s] = isBot[s] ? BotFactory.Create((BotDifficulty)Mathf.Clamp(save.BotLevels[s], 0, 2)) : null;
             }
 
-            board.Build(Game.ToSnapshot().ActiveSeats, OnTokenClicked, save.Theme);
+            active = Game.ToSnapshot().ActiveSeats;
+            board.Build(active, OnTokenClicked, save.Theme);
             dice.Hide();
+            dice.Impact -= OnDiceImpact;
+            dice.Impact += OnDiceImpact;
             session.StateChanged += OnStateChanged;
             ui.RollPressed = () => { if (awaitingRoll) rollRequested = true; };
-            ui.SkipPressed = () => skip = true;
+            ui.SkipPressed = () => { skip = true; emotes.HideAll(); };
+            ui.EmotePicked = OnEmotePicked;
+            ui.ShowEmoteButton(true);
+            audio.StartMusic();
 
             StartCoroutine(Run());
         }
@@ -57,6 +75,9 @@ namespace Ludo.Presentation
         public void Stop()
         {
             StopAllCoroutines();
+            if (director != null) director.Clear();
+            if (ui != null) ui.ShowEmoteButton(false);
+            if (dice != null) dice.Impact -= OnDiceImpact;
             if (session != null) session.StateChanged -= OnStateChanged;
             awaitingRoll = awaitingMove = false;
         }
@@ -67,6 +88,24 @@ namespace Ludo.Presentation
             save.HasMatch = s.Game.Phase != GamePhase.GameOver;
             save.Match = s.Game.ToSnapshot();
             SaveStore.Save(save);
+        }
+
+        void OnDiceImpact()
+        {
+            audio.Play(Sfx.DiceLand);
+            Haptics.Play(HapticKind.Thud);
+        }
+
+        void OnEmotePicked(int index)
+        {
+            if (Game.Phase == GamePhase.GameOver) return;
+            int seat = Game.CurrentSeat;
+            if (isBot[seat])
+            {
+                seat = -1;
+                for (int s = 0; s < Board.SeatCount; s++) if (active[s] && !isBot[s]) { seat = s; break; }
+            }
+            if (seat >= 0) emotes.TrySend(seat, (EmoteId)index);
         }
 
         void OnTokenClicked(int seat, int token)
@@ -129,8 +168,9 @@ namespace Ludo.Presentation
                 }
             }
 
-            rig.Overview();
-            ui.SetStatus("Game over");
+            ui.ShowEmoteButton(false);
+            ui.SetStatus("");
+            director.StartPodium(Game.FinishOrder);
             ui.ShowResults(BuildResultsText());
         }
 
@@ -160,6 +200,8 @@ namespace Ludo.Presentation
                 case GameEventKind.Rolled:
                     // The value was drawn by DiceService before this runs; the tumble only decorates it.
                     ui.SetDice(0);
+                    audio.Play(Sfx.DiceRoll);
+                    Haptics.Play(HapticKind.Tick);
                     yield return dice.Roll(e.Seat, e.Value, SkipRequested);
                     ui.SetDice(e.Value);
                     yield return Wait(0.3f);
@@ -179,6 +221,7 @@ namespace Ludo.Presentation
                 {
                     var tv = board.Get(e.Seat, e.Token);
                     tv.VisualProgress = 0;
+                    audio.Play(Sfx.Hop, 1.2f);
                     yield return tv.HopTo(BoardView.TargetPosition(e.Seat, e.Token, 0), 0.30f, 0.9f, true, SkipRequested);
                     break;
                 }
@@ -189,7 +232,10 @@ namespace Ludo.Presentation
                     for (int p = e.From + 1; p <= e.To; p++)
                     {
                         tv.VisualProgress = p;
-                        yield return tv.HopTo(BoardView.TargetPosition(e.Seat, e.Token, p), 0.17f, 0.38f, p == e.To, SkipRequested);
+                        audio.Play(Sfx.Hop, 1f + 0.02f * (p - e.From), 0.8f);
+                        Color trail = GameStyle.SeatColors[e.Seat];
+                        yield return tv.HopTo(BoardView.TargetPosition(e.Seat, e.Token, p), 0.17f, 0.38f, p == e.To, SkipRequested,
+                                              0f, e.To == Board.Home ? (System.Action<Vector3>)(pos => fx.Spark(pos, trail)) : null);
                     }
                     break;
                 }
@@ -197,20 +243,25 @@ namespace Ludo.Presentation
                 case GameEventKind.TokenCaptured:
                 {
                     ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} captured {GameStyle.SeatNames[e.OtherSeat]}!");
+                    var attacker = board.Get(e.Seat, e.Token);
                     var victim = board.Get(e.OtherSeat, e.OtherToken);
                     victim.VisualProgress = Board.InBase;
-                    yield return victim.HopTo(BoardView.TargetPosition(e.OtherSeat, e.OtherToken, Board.InBase), 0.6f, 2.4f, true, SkipRequested);
+                    yield return director.Capture(attacker, victim, BoardView.TargetPosition(e.OtherSeat, e.OtherToken, Board.InBase), e, SkipRequested);
                     break;
                 }
 
                 case GameEventKind.TokenReachedHome:
                     ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} token is home!");
-                    yield return Wait(0.35f);
+                    yield return director.TokenHome(board.Get(e.Seat, e.Token), e.Seat, SkipRequested);
                     break;
 
                 case GameEventKind.PlayerFinished:
-                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} finishes #{e.Value}");
-                    yield return Wait(0.7f);
+                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} finishes {Ordinal.Of(e.Value)}");
+                    // The last seat is placed by elimination and has nothing to celebrate.
+                    if (Game.TokensHome(e.Seat) == Board.TokensPerSeat)
+                        yield return director.SeatFinished(e.Seat, e.Value, isBot, active, SkipRequested);
+                    else
+                        yield return Wait(0.5f);
                     break;
 
                 case GameEventKind.ExtraRoll:

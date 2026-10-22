@@ -16,6 +16,8 @@ ludo/
 │   │   │   ├── Session/                GameSession  (dice <-> engine glue + input lock + save hook)
 │   │   │   ├── Layout/                 BoardLayout  (seat, token, progress -> grid point)
 │   │   │   └── Geometry/               Vec3, MeshData, MeshBuilder, SolidMeshes, DiceModel, Curves, CameraFraming, Themes (pure, tested)
+│   │   │   ├── Art/ Emotes/            PixelCanvas (SDF rasteriser), EmoteArt (10 emotes x 4 frames), EmoteReactions
+│   │   │   └── Audio/                  Synth, SoundBank (10 SFX + music loop), HapticPatterns
 │   │   └── Presentation/             (steps 4-7)  Ludo.Presentation.asmdef -> references Ludo.Logic
 │   │       ├── Board/ Tokens/ Dice3D/ Camera/ UI/ Emotes/ Audio/ Haptics/ Save/ Settings/ Stats/
 │   └── Tests/Logic/                  Ludo.Logic.Tests.asmdef (EditMode, NUnit)

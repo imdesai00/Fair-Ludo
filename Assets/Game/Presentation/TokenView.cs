@@ -91,7 +91,7 @@ namespace Ludo.Presentation
         }
 
         /// <summary>Arc to <paramref name="target"/>; optional squash-and-stretch landing. Snaps instantly when skipped.</summary>
-        public IEnumerator HopTo(Vector3 target, float duration, float peak, bool squashOnLand, Func<bool> skip)
+        public IEnumerator HopTo(Vector3 target, float duration, float peak, bool squashOnLand, Func<bool> skip, float spinDegrees = 0f, Action<Vector3> onFrame = null)
         {
             busy = true;
             visual.localPosition = Vector3.zero;
@@ -106,11 +106,14 @@ namespace Ludo.Presentation
                 transform.position = p;
                 Curves.FlightScale(k, out float xz, out float y);
                 visual.localScale = new Vector3(xz, y, xz);
+                if (spinDegrees != 0f) visual.localRotation = Quaternion.Euler(0f, spinDegrees * k, 0f);
+                onFrame?.Invoke(p);
                 yield return null;
             }
 
             transform.position = target;
             visual.localScale = Vector3.one;
+            visual.localRotation = Quaternion.identity;
 
             if (squashOnLand && !MotionSettings.Reduce && !skip())
             {

@@ -152,6 +152,72 @@ namespace Ludo.Logic.Geometry
             }
         }
 
+
+        // ------------------------------------------------------------------ celebration props
+
+        /// <summary>Gold crown, origin at the centre of its base, about 1.04 wide and 0.7 tall.</summary>
+        public static MeshData BuildCrown()
+        {
+            var m = new MeshData();
+            var gold = Rgba.FromBytes(255, 205, 60);
+            var rim = Rgba.FromBytes(255, 232, 130);
+            var band = new List<ProfilePoint>
+            {
+                new ProfilePoint(0.44f, 0.00f, rim), new ProfilePoint(0.50f, 0.00f, rim),
+                new ProfilePoint(0.52f, 0.04f, gold), new ProfilePoint(0.52f, 0.22f, gold),
+                new ProfilePoint(0.50f, 0.26f, rim), new ProfilePoint(0.44f, 0.26f, rim),
+                new ProfilePoint(0.42f, 0.22f, gold), new ProfilePoint(0.42f, 0.04f, gold),
+                new ProfilePoint(0.44f, 0.00f, rim)
+            };
+            MeshBuilder.AddLathe(m, Vec3.Zero, band, 24);
+
+            for (int i = 0; i < 5; i++)
+            {
+                double a = i * 2.0 * System.Math.PI / 5;
+                float x = 0.40f * (float)System.Math.Cos(a), z = 0.40f * (float)System.Math.Sin(a);
+                MeshBuilder.AddPyramid(m, new Vec3(x, 0.22f, z), 0.13f, 0.42f, 4, gold);
+                MeshBuilder.AddSphere(m, new Vec3(x, 0.68f, z), 0.07f, 5, 8, Rgba.FromBytes(250, 250, 250));
+            }
+            return m;
+        }
+
+        /// <summary>Winners' stage: floor slab plus four blocks at <see cref="PodiumLayout"/> slots. Origin = stage centre at floor level.</summary>
+        public static MeshData BuildPodium()
+        {
+            var m = new MeshData();
+            MeshBuilder.AddBeveledBox(m, new Vec3(PodiumLayout.CenterX, -0.3f, 0f), new Vec3(6.6f, 0.3f, 2.8f), 0.2f, Rgba.FromBytes(96, 84, 120));
+            Rgba[] colors =
+            {
+                Rgba.FromBytes(255, 205, 60),   // gold
+                Rgba.FromBytes(205, 212, 225),  // silver
+                Rgba.FromBytes(205, 127, 70),   // bronze
+                Rgba.FromBytes(150, 120, 90)    // wood
+            };
+            for (int rank = 1; rank <= PodiumLayout.Slots; rank++)
+            {
+                PodiumLayout.Slot(rank, out float x, out float h);
+                MeshBuilder.AddBeveledBox(m, new Vec3(x, h * 0.5f, 0f), new Vec3(1.0f, h * 0.5f, 1.0f), 0.12f, colors[rank - 1]);
+            }
+            return m;
+        }
+
+        /// <summary>Flat 4-point sparkle star for the "bonk" stars.</summary>
+        public static MeshData BuildStarPiece()
+        {
+            var m = new MeshData();
+            MeshBuilder.AddPrism(m, MeshBuilder.Star(0f, 0f, 0.5f, 0.2f, 4), 0f, 0.12f, Rgba.White);
+            return m;
+        }
+
+        /// <summary>Thin confetti chip.</summary>
+        public static MeshData BuildConfettiPiece()
+        {
+            var m = new MeshData();
+            var rect = new List<(float, float)> { (-0.5f, -0.25f), (0.5f, -0.25f), (0.5f, 0.25f), (-0.5f, 0.25f) };
+            MeshBuilder.AddPrism(m, rect, 0f, 0.06f, Rgba.White);
+            return m;
+        }
+
         // ------------------------------------------------------------------ ambient motes
 
         public static MeshData BuildMote()

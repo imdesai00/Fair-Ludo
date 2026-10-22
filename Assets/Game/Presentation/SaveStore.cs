@@ -11,6 +11,10 @@ namespace Ludo.Presentation
         public int Version = 1;
         public DiceStatsData Lifetime = new DiceStatsData();
         public int Theme;
+        public float MusicVolume = 0.6f;
+        public float SfxVolume = 0.9f;
+        public bool Haptics = true;
+        public bool ReduceMotion;
         public bool HasMatch;
         public GameSnapshot Match;
         /// <summary>0 = human, 1 = bot (per seat).</summary>

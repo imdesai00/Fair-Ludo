@@ -1,4 +1,5 @@
 using Ludo.Logic;
+using Ludo.Logic.Audio;
 using Ludo.Logic.Bots;
 using Ludo.Logic.Geometry;
 using UnityEngine;
@@ -16,6 +17,10 @@ namespace Ludo.Presentation
         BoardView board;
         DiceView dice;
         AmbientMotes motes;
+        AudioManager audio;
+        EmoteSystem emotes;
+        Fx fx;
+        CelebrationDirector director;
         MatchController match;
         SaveData save;
         DiceStats stats;
@@ -40,6 +45,8 @@ namespace Ludo.Presentation
             save = SaveStore.Load();
             save.Theme = Mathf.Clamp(save.Theme, 0, Themes.All.Length - 1);
             stats = new DiceStats(save.Lifetime); // session counters start at zero on every launch
+            Haptics.Enabled = save.Haptics;
+            MotionSettings.Reduce = save.ReduceMotion;
 
             SetupCamera();
             SetupLight();
@@ -53,6 +60,13 @@ namespace Ludo.Presentation
             ui.MenuPressed = ShowMenu;
             ui.ThemeChanged = SetTheme;
             ui.SetTheme(save.Theme);
+            ui.RematchPressed = Rematch;
+            ui.SettingsPressed = () => ui.ShowSettings(true);
+            ui.MusicChanged = v => { save.MusicVolume = v; audio.SetMusicVolume(v); SaveStore.Save(save); };
+            ui.SfxChanged = v => { save.SfxVolume = v; audio.SetSfxVolume(v); audio.Play(Sfx.Click); SaveStore.Save(save); };
+            ui.HapticsChanged = on => { save.Haptics = on; Haptics.Enabled = on; Haptics.Play(HapticKind.Thud); SaveStore.Save(save); };
+            ui.ReduceMotionChanged = on => { save.ReduceMotion = on; MotionSettings.Reduce = on; SaveStore.Save(save); };
+            ui.SetSettings(save.MusicVolume, save.SfxVolume, save.Haptics, save.ReduceMotion);
 
             board = new GameObject("Board").AddComponent<BoardView>();
             board.Build(new[] { true, true, true, true }, null, save.Theme); // menu backdrop
@@ -60,6 +74,16 @@ namespace Ludo.Presentation
             dice.Build();
             motes = new GameObject("Motes").AddComponent<AmbientMotes>();
             motes.Build();
+            audio = gameObject.AddComponent<AudioManager>();
+            StartCoroutine(audio.Build(save.MusicVolume, save.SfxVolume));
+            fx = new GameObject("Fx").AddComponent<Fx>();
+            emotes = new GameObject("Emotes").AddComponent<EmoteSystem>();
+            emotes.Build(cam, audio);
+            var icons = new Sprite[Emotes.Count];
+            for (int i = 0; i < icons.Length; i++) icons[i] = emotes.Icon((EmoteId)i);
+            ui.SetEmoteIcons(icons);
+            director = gameObject.AddComponent<CelebrationDirector>();
+            director.Init(board, rig, fx, audio, emotes, ui);
             match = gameObject.AddComponent<MatchController>();
 
             ApplyTheme();
@@ -74,6 +98,7 @@ namespace Ludo.Presentation
         void ShowMenu()
         {
             match.Stop();
+            director.Clear();
             rig.Overview();
             ui.HideOverlays();
             ui.ShowRoll(false);
@@ -120,6 +145,21 @@ namespace Ludo.Presentation
             Launch(game);
         }
 
+        /// <summary>Same players, same bot level, fresh game.</summary>
+        void Rematch()
+        {
+            var snap = save.Match;
+            int players = 0, firstBot = -1;
+            for (int s = 0; s < Board.SeatCount; s++)
+            {
+                if (snap == null || snap.ActiveSeats == null || !snap.ActiveSeats[s]) continue;
+                players++;
+                if (save.SeatKinds[s] == 1 && firstBot < 0) firstBot = s;
+            }
+            if (players < 2) { ShowMenu(); return; }
+            StartNew(players, firstBot >= 0 ? 0 : 1, firstBot >= 0 ? save.BotLevels[firstBot] : 1);
+        }
+
         void Resume()
         {
             if (!LudoGame.TryRestore(save.Match, out LudoGame game)) { ShowMenu(); return; }
@@ -134,7 +174,7 @@ namespace Ludo.Presentation
             save.HasMatch = true;
             save.Match = game.ToSnapshot();
             SaveStore.Save(save);
-            match.Begin(session, stats, save, board, dice, rig, ui);
+            match.Begin(session, stats, save, board, dice, rig, ui, audio, emotes, director, fx);
         }
 
         // ------------------------------------------------------------------ scene setup

@@ -15,6 +15,10 @@ namespace Ludo.Presentation
 
         Camera cam;
         int focusSeat = -1;
+        bool pointMode;
+        Vector3 pointTarget;
+        float pointZoom = 1f;
+        float shakeUntil, shakeStrength;
         Vector3 position, lookPoint, positionVelocity, lookVelocity;
 
         public void Attach(Camera camera)
@@ -28,9 +32,25 @@ namespace Ludo.Presentation
             Snap();
         }
 
-        public void Overview() => focusSeat = -1;
+        public void Overview() { focusSeat = -1; pointMode = false; }
 
-        public void FocusSeat(int seat) => focusSeat = seat;
+        public void FocusSeat(int seat) { focusSeat = seat; pointMode = false; }
+
+        /// <summary>Look at an arbitrary spot (the podium stage). zoom 1 = fit the board width.</summary>
+        public void ShowPoint(float x, float z, float zoom)
+        {
+            pointMode = true;
+            pointTarget = new Vector3(x, 0f, z);
+            pointZoom = zoom;
+        }
+
+        /// <summary>A short, small camera kick. Ignored under Reduce motion.</summary>
+        public void Shake(float strength, float seconds)
+        {
+            if (MotionSettings.Reduce) return;
+            shakeStrength = strength;
+            shakeUntil = Time.unscaledTime + seconds;
+        }
 
         void Snap()
         {
@@ -40,7 +60,13 @@ namespace Ludo.Presentation
             Apply();
         }
 
-        CameraPose CurrentTarget() => CameraFraming.ForSeat(Mathf.Max(0.1f, cam.aspect), Mathf.Max(focusSeat, 0), focusSeat >= 0);
+        CameraPose CurrentTarget()
+        {
+            float aspect = Mathf.Max(0.1f, cam.aspect);
+            return pointMode
+                ? CameraFraming.Compute(aspect, pointTarget.x, pointTarget.z, pointZoom)
+                : CameraFraming.ForSeat(aspect, Mathf.Max(focusSeat, 0), focusSeat >= 0);
+        }
 
         static Vector3 ToUnity(Vec3 v) => new Vector3(v.X, v.Y, v.Z);
 
@@ -65,7 +91,13 @@ namespace Ludo.Presentation
 
         void Apply()
         {
-            cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookPoint - position, Vector3.up));
+            Vector3 offset = Vector3.zero;
+            if (Time.unscaledTime < shakeUntil)
+            {
+                float k = (shakeUntil - Time.unscaledTime) * 20f;
+                offset = new Vector3(Mathf.Sin(k * 7.1f), Mathf.Sin(k * 9.3f), 0f) * shakeStrength * Mathf.Min(1f, (shakeUntil - Time.unscaledTime) * 4f);
+            }
+            cam.transform.SetPositionAndRotation(position + offset, Quaternion.LookRotation(lookPoint - position, Vector3.up));
         }
     }
 }
