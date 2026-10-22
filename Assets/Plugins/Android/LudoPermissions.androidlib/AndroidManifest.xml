@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Merged into the app's manifest by Unity (Android library manifest).
+  * VIBRATE: needed for haptics (a "normal" permission, no prompt shown to the player).
+  * INTERNET: explicitly REMOVED. This game is offline-only; Unity otherwise adds INTERNET automatically
+    (development builds, profiler, networking APIs). Verify the final merged manifest in step 8.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools"
+          package="com.ludo.permissions">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+</manifest>

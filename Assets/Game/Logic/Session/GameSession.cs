@@ -23,6 +23,12 @@ namespace Ludo.Logic
         /// </summary>
         public event Action<GameSession> StateChanged;
 
+        /// <summary>
+        /// Raised with the events of each action immediately BEFORE <see cref="StateChanged"/>. Record statistics here:
+        /// the very next thing that happens is the save, so stats and match state are always written together.
+        /// </summary>
+        public event Action<List<GameEvent>> EventsProduced;
+
         public GameSession(LudoGame game, DiceService dice)
         {
             Game = game ?? throw new ArgumentNullException(nameof(game));
@@ -41,6 +47,7 @@ namespace Ludo.Logic
             Busy = true;
             RollResult roll = Dice.Roll(Game.CurrentSeat); // value is fixed here; animation is cosmetic
             events = Game.ApplyRoll(roll);
+            EventsProduced?.Invoke(events);
             StateChanged?.Invoke(this);
             return true;
         }
@@ -52,6 +59,7 @@ namespace Ludo.Logic
 
             Busy = true;
             events = Game.ApplyMove(token);
+            EventsProduced?.Invoke(events);
             StateChanged?.Invoke(this);
             return true;
         }

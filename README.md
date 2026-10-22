@@ -1,9 +1,9 @@
 # [YOUR NAME] - provably fair Ludo (Unity 6, Android, offline)
 
-Status: **Steps 1-3 done** (architecture, rules engine + dice + tests, bot AI + tests). Steps 4-8 need Unity and a phone; see `docs/ARCHITECTURE.md`.
+Status: **All 8 steps written.** Steps 4-8 have never run inside Unity or on a device - see `docs/STEP4_GREYBOX.md` ... `docs/STEP8_RELEASE.md`. Next: build, check, measure (`docs/RELEASE.md`, `docs/PERFORMANCE.md`).
 
 ```
-dotnet test LogicTests/Tests/Ludo.Logic.Tests.csproj     # 87 tests, ~30 s, includes the 1,000,000-roll chi-square test
+dotnet test LogicTests/Tests/Ludo.Logic.Tests.csproj     # 188 tests, ~30 s, includes the 1,000,000-roll chi-square test
 ```
 
 Copy `Assets/Game` and `Assets/Tests` into a Unity 6 LTS (URP template) project to use them there.
