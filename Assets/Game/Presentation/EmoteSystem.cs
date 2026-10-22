@@ -53,6 +53,18 @@ namespace Ludo.Presentation
             }
         }
 
+        /// <summary>Draws one sprite off-screen so the first emote does not hitch.</summary>
+        public IEnumerator Warm()
+        {
+            var sr = bubbles[0];
+            sr.sprite = frames[0, 0];
+            sr.transform.position = new Vector3(0f, -200f, 0f);
+            sr.enabled = true;
+            yield return null;
+            yield return null;
+            sr.enabled = false;
+        }
+
         public bool CanSend(int seat) => Time.unscaledTime >= readyAt[seat];
 
         /// <summary>Player-initiated emote. Rate-limited per seat so it cannot be spammed.</summary>

@@ -7,6 +7,9 @@ namespace Ludo.Presentation
     public sealed class AmbientMotes : MonoBehaviour
     {
         ParticleSystem system;
+
+        /// <summary>False on Low graphics.</summary>
+        public bool QualityEnabled = true;
         Material material;
 
         public void Build()
@@ -57,8 +60,9 @@ namespace Ludo.Presentation
         void Update()
         {
             if (system == null) return;
-            if (MotionSettings.Reduce && system.isPlaying) system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            else if (!MotionSettings.Reduce && !system.isPlaying) system.Play();
+            bool want = !MotionSettings.Reduce && QualityEnabled;
+            if (!want && system.isPlaying) system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            else if (want && !system.isPlaying) system.Play();
         }
     }
 }

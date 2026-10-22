@@ -30,6 +30,17 @@ namespace Ludo.Presentation
             return go.AddComponent<CrownView>();
         }
 
+        /// <summary>Instantiates and draws a crown off-screen for two frames (mesh/material/shader warm-up), then removes it.</summary>
+        public static IEnumerator Warm(Transform parent)
+        {
+            var c = Create(parent);
+            c.transform.position = new Vector3(0f, -200f, 0f);
+            c.gameObject.SetActive(true);
+            yield return null;
+            yield return null;
+            Destroy(c.gameObject);
+        }
+
         public IEnumerator DropTo(Vector3 target, float scale, Func<bool> skip)
         {
             rest = target;

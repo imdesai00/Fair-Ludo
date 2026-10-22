@@ -11,6 +11,11 @@ namespace Ludo.Presentation
         public int Version = 1;
         public DiceStatsData Lifetime = new DiceStatsData();
         public int Theme;
+        /// <summary>0 = Auto, 1 = High, 2 = Low (see GraphicsQuality).</summary>
+        public int Graphics;
+        /// <summary>Auto mode noticed sustained slowness and switched itself to Low.</summary>
+        public bool AutoDowngraded;
+        public bool PerfOverlay;
         public LocalStatsData Stats = new LocalStatsData();
         public RuleSettings Rules = new RuleSettings();
         /// <summary>The setup being edited on the Setup screen.</summary>

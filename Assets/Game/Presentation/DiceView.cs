@@ -45,6 +45,18 @@ namespace Ludo.Presentation
         public void ApplyTheme(BoardTheme theme) =>
             ToonMaterials.Update(material, MeshConvert.ToColor(theme.Shade), theme.Glow * 0.4f, 0.4f);
 
+        /// <summary>Draws the die once, far off-screen, so its first real roll does not compile shaders mid-game.</summary>
+        public System.Collections.IEnumerator Warm()
+        {
+            var saved = body.position;
+            body.position = new Vector3(0f, -200f, 0f);
+            body.gameObject.SetActive(true);
+            yield return null;
+            yield return null;
+            body.gameObject.SetActive(false);
+            body.position = saved;
+        }
+
         public void Hide() { if (body != null) body.gameObject.SetActive(false); }
 
         static Quaternion FaceUp(int value, float yawDegrees)

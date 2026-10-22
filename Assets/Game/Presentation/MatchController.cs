@@ -26,6 +26,7 @@ namespace Ludo.Presentation
         Fx fx;
         TurnIndicator turn;
         bool[] active = new bool[Board.SeatCount];
+        bool benchmark;
         readonly bool[] isBot = new bool[Board.SeatCount];
         readonly IBot[] bots = new IBot[Board.SeatCount];
 
@@ -35,7 +36,7 @@ namespace Ludo.Presentation
         LudoGame Game => session.Game;
 
         public void Begin(GameSession newSession, DiceStats diceStats, SaveData saveData, BoardView boardView, DiceView diceView, CameraRig cameraRig, HudUI gui,
-                          AudioManager audioManager, EmoteSystem emoteSystem, CelebrationDirector celebrations, Fx effects, TurnIndicator turnIndicator)
+                          AudioManager audioManager, EmoteSystem emoteSystem, CelebrationDirector celebrations, Fx effects, TurnIndicator turnIndicator, bool benchmarkMode = false)
         {
             StopAllCoroutines();
             session = newSession;
@@ -50,12 +51,18 @@ namespace Ludo.Presentation
             director = celebrations;
             fx = effects;
             turn = turnIndicator;
+            benchmark = benchmarkMode;
             director.Clear();
 
             for (int s = 0; s < Board.SeatCount; s++)
             {
                 isBot[s] = save.SeatKinds[s] == 1;
                 bots[s] = isBot[s] ? BotFactory.Create((BotDifficulty)Mathf.Clamp(save.BotLevels[s], 0, 2)) : null;
+            }
+            if (benchmark)
+            {
+                // Four Hard bots, nobody to wait for. Seat setup in the save is left untouched.
+                for (int s = 0; s < Board.SeatCount; s++) { isBot[s] = true; bots[s] = BotFactory.Create(BotDifficulty.Hard); }
             }
 
             active = Game.ToSnapshot().ActiveSeats;
@@ -87,11 +94,12 @@ namespace Ludo.Presentation
         }
 
         // Stats are counted in the same step as the save (EventsProduced fires right before StateChanged).
-        void OnEvents(List<GameEvent> events) => save.Stats.Record(events);
+        void OnEvents(List<GameEvent> events) { if (!benchmark) save.Stats.Record(events); }
 
         // Runs BEFORE any animation: the drawn roll is on disk before the dice "lands".
         void OnStateChanged(GameSession s)
         {
+            if (benchmark) return; // a benchmark must never overwrite the player's saved match
             save.HasMatch = s.Game.Phase != GamePhase.GameOver;
             save.Match = s.Game.ToSnapshot();
             SaveStore.Save(save);

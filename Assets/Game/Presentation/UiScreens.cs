@@ -7,9 +7,9 @@ using UnityEngine.UI;
 
 namespace Ludo.Presentation
 {
-    public enum ScreenId { MainMenu, Setup, Settings, Stats, Fairness, Pause }
+    public enum ScreenId { MainMenu, Setup, Settings, Stats, Fairness, Pause, Report }
 
-    public enum SettingKind { Music, Sfx, Haptics, ReduceMotion, Theme, Rules }
+    public enum SettingKind { Music, Sfx, Haptics, ReduceMotion, Theme, Rules, Graphics, PerfOverlay }
 
     /// <summary>What the screens read and edit. The app persists it and applies the side effects.</summary>
     public sealed class UiContext
@@ -159,7 +159,7 @@ namespace Ludo.Presentation
 
     public sealed class SettingsScreen : UiScreen
     {
-        readonly RectTransform[] pages = new RectTransform[3];
+        readonly RectTransform[] pages = new RectTransform[4];
         SegmentedView tabs;
         Text musicLabel, sfxLabel;
         Slider musicSlider, sfxSlider;
@@ -173,7 +173,7 @@ namespace Ludo.Presentation
 
             var tabRow = Kit.Rect("Tabs", root);
             top.Add(tabRow, 100, 20);
-            tabs = new SegmentedView(Kit, tabRow, new[] { "Sound & feel", "Rules", "Board" }, 0, ShowPage);
+            tabs = new SegmentedView(Kit, tabRow, new[] { "Sound", "Rules", "Board", "Advanced" }, 0, ShowPage);
 
             for (int i = 0; i < pages.Length; i++)
             {
@@ -184,6 +184,7 @@ namespace Ludo.Presentation
             BuildSound(pages[0]);
             BuildRules(pages[1]);
             BuildBoardPage(pages[2]);
+            BuildAdvanced(pages[3]);
             return root;
         }
 
@@ -316,6 +317,49 @@ namespace Ludo.Presentation
             }
         }
 
+        SegmentedView graphicsTabs;
+        SwitchView overlaySwitch;
+        Text graphicsNote;
+
+        void BuildAdvanced(RectTransform page)
+        {
+            var save = Ctx.Save;
+            var flow = new Flow(page, -10f, 40f);
+
+            Card(page, flow, "Graphics", "Low: no shadows or ambient motes, half the particles", 150, out _, 0);
+            var row = Kit.Rect("GraphicsRow", page);
+            flow.Add(row, 100, 8);
+            graphicsTabs = new SegmentedView(Kit, row, new[] { "Auto", "High", "Low" }, save.Graphics, i =>
+            {
+                save.Graphics = i;
+                if (i != 0) save.AutoDowngraded = false;   // choosing a level overrides the automatic reduction
+                Hud.Changed(SettingKind.Graphics);
+                RefreshGraphicsNote();
+            });
+            graphicsNote = Kit.Label(page, "", 28, UiTheme.TextDim);
+            flow.Add(graphicsNote.rectTransform, 80, 18);
+
+            Card(page, flow, "Performance overlay", "Shows live fps, slowest frames, GC count and memory", 150, out var pr, 150);
+            overlaySwitch = Kit.Switch(pr, save.PerfOverlay, on => { save.PerfOverlay = on; Hud.Changed(SettingKind.PerfOverlay); });
+            CenterRight(overlaySwitch.Button.GetComponent<RectTransform>());
+
+            var bench = Kit.Button(page, "Run 3-minute benchmark", UiTheme.Accent, () => Hud.RequestBenchmark(), 42, UiTheme.AccentDark);
+            flow.Add(bench.GetComponent<RectTransform>(), 120, 14);
+            var report = Kit.Button(page, "Show performance report", UiTheme.PanelHi, () => Hud.RequestReport(), 40);
+            flow.Add(report.GetComponent<RectTransform>(), 110, 14);
+            var note = Kit.Label(page, "The benchmark plays four Hard bots against each other. It does not touch your saved match, stats or dice history.", 28, UiTheme.TextDim);
+            flow.Add(note.rectTransform, 90, 0);
+        }
+
+        void RefreshGraphicsNote()
+        {
+            var save = Ctx.Save;
+            string n = "Using: " + Hud.ResolvedGraphics;
+            if (save.Graphics == 0 && save.AutoDowngraded) n += " (Auto lowered it after sustained slowness; pick High to override)";
+            else if (save.Graphics == 0) n += " (chosen automatically from this device)";
+            graphicsNote.text = n;
+        }
+
         void RefreshThemes()
         {
             for (int i = 0; i < themeButtons.Count; i++)
@@ -346,6 +390,9 @@ namespace Ludo.Presentation
             reduce.Set(save.ReduceMotion, false);
             SyncRuleSwitches();
             RefreshThemes();
+            graphicsTabs.Select(save.Graphics);
+            overlaySwitch.Set(save.PerfOverlay, false);
+            RefreshGraphicsNote();
             Refresh();
             tabs.Select(0);
             ShowPage(0);
@@ -590,6 +637,25 @@ namespace Ludo.Presentation
             flow.Add(Kit.Label(card, "Your match is saved automatically.", 30, UiTheme.TextDim).rectTransform, 50, 0);
             return root;
         }
+    }
+
+
+    // ====================================================================== performance report
+
+    public sealed class ReportScreen : UiScreen
+    {
+        Text body;
+
+        protected override RectTransform BuildRoot(Transform parent)
+        {
+            var root = Kit.ScreenRoot(parent, "Report", "Performance report", () => Hud.Back(), out Flow flow);
+            body = Kit.Label(root, "", 30, UiTheme.Text, TextAnchor.UpperLeft);
+            flow.Add(body.rectTransform, 1150, 20);
+            flow.Add(Kit.Label(root, "Also written to perf_report.txt and to the Android log (adb logcat -s Unity).", 26, UiTheme.TextDim).rectTransform, 70, 0);
+            return root;
+        }
+
+        public void SetText(string text) => body.text = text;
     }
 
     static class RectExtensions

@@ -39,6 +39,9 @@ namespace Ludo.Presentation
         public Action<MatchSetup> StartRequested;
         public Action<int> EmotePicked;
         public Action<SettingKind> SettingChanged;
+        public Action BenchmarkRequested, ReportRequested;
+        /// <summary>The quality actually in use (set by the app; shown in Settings).</summary>
+        public string ResolvedGraphics = "High";
 
         public UiKit Kit { get; private set; }
         public UiContext Context { get; private set; }
@@ -54,6 +57,7 @@ namespace Ludo.Presentation
         readonly Dictionary<ScreenId, UiScreen> screens = new Dictionary<ScreenId, UiScreen>();
         readonly List<ScreenId> stack = new List<ScreenId>();
         MainMenuScreen mainMenu;
+        ReportScreen reportScreen;
 
         // HUD
         Text status, dice, popup;
@@ -128,6 +132,8 @@ namespace Ludo.Presentation
             Register(ScreenId.Stats, new StatsScreen());
             Register(ScreenId.Fairness, new FairnessScreen());
             Register(ScreenId.Pause, new PauseScreen());
+            reportScreen = new ReportScreen();
+            Register(ScreenId.Report, reportScreen);
         }
 
         void Register(ScreenId id, UiScreen screen)
@@ -337,6 +343,14 @@ namespace Ludo.Presentation
         public void RequestQuitToMenu() => QuitToMenuRequested?.Invoke();
         public void RequestResetStats() => ResetStatsRequested?.Invoke();
         public void Changed(SettingKind kind) => SettingChanged?.Invoke(kind);
+        public void RequestBenchmark() => BenchmarkRequested?.Invoke();
+        public void RequestReport() => ReportRequested?.Invoke();
+
+        public void ShowReport(string text)
+        {
+            reportScreen.SetText(text);
+            Open(ScreenId.Report);
+        }
 
         // ====================================================================== match HUD
 

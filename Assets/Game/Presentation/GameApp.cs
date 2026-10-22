@@ -1,6 +1,7 @@
 using Ludo.Logic;
 using Ludo.Logic.Audio;
 using Ludo.Logic.Geometry;
+using Ludo.Logic.Perf;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -21,6 +22,10 @@ namespace Ludo.Presentation
         Fx fx;
         CelebrationDirector director;
         TurnIndicator turn;
+        PerfMonitor perf;
+        GraphicsQuality resolvedGraphics = GraphicsQuality.High;
+        readonly AdaptiveQuality adaptive = new AdaptiveQuality();
+        Coroutine benchmarkRoutine;
         MatchController match;
         SaveData save;
         DiceStats stats;
@@ -60,6 +65,8 @@ namespace Ludo.Presentation
             ui.QuitToMenuRequested = ShowMenu;
             ui.ResetStatsRequested = SaveNow;
             ui.SettingChanged = OnSettingChanged;
+            ui.BenchmarkRequested = StartBenchmark;
+            ui.ReportRequested = ShowCurrentReport;
 
             board = new GameObject("Board").AddComponent<BoardView>();
             board.Build(new[] { true, true, true, true }, null, save.Theme); // menu backdrop
@@ -82,8 +89,14 @@ namespace Ludo.Presentation
             director.Init(board, rig, fx, audio, emotes, ui);
             match = gameObject.AddComponent<MatchController>();
 
+            perf = PerfMonitor.Create();
+            perf.OverlayVisible = save.PerfOverlay;
+            perf.SecondElapsed += OnPerfSecond;
+
             ApplyTheme();
+            ApplyGraphics();
             ShowMenu();
+            StartCoroutine(WarmUp());
         }
 
         void Update()
@@ -114,6 +127,8 @@ namespace Ludo.Presentation
                 case SettingKind.ReduceMotion: MotionSettings.Reduce = save.ReduceMotion; break;
                 case SettingKind.Theme: board.ApplyTheme(save.Theme); ApplyTheme(); break;
                 case SettingKind.Rules: break; // applies to the next new match
+                case SettingKind.Graphics: ApplyGraphics(); break;
+                case SettingKind.PerfOverlay: perf.OverlayVisible = save.PerfOverlay; break;
             }
             saveAt = Time.unscaledTime + 0.4f;
         }
@@ -129,10 +144,85 @@ namespace Ludo.Presentation
             motes.ApplyTheme(theme);
         }
 
+        // ------------------------------------------------------------------ graphics + performance
+
+        void ApplyGraphics()
+        {
+            var preference = (GraphicsQuality)Mathf.Clamp(save.Graphics, 0, 2);
+            resolvedGraphics = preference == GraphicsQuality.Auto && save.AutoDowngraded
+                ? GraphicsQuality.Low
+                : GraphicsPolicy.Resolve(preference, SystemInfo.systemMemorySize, SystemInfo.processorCount);
+
+            sun.shadows = GraphicsPolicy.Shadows(resolvedGraphics) ? LightShadows.Soft : LightShadows.None;
+            motes.QualityEnabled = GraphicsPolicy.Motes(resolvedGraphics);
+            fx.Scale = GraphicsPolicy.ParticleScale(resolvedGraphics);
+            perf.ResolvedQuality = resolvedGraphics;
+            ui.ResolvedGraphics = resolvedGraphics.ToString();
+            adaptive.Reset();
+        }
+
+        // Auto mode only: if the game stays slow for several seconds in a row, drop to Low once and remember it.
+        void OnPerfSecond(FrameSummary window)
+        {
+            if (save.Graphics != (int)GraphicsQuality.Auto || resolvedGraphics != GraphicsQuality.High) return;
+            if (!ui.InMatch || ui.Blocking) return;
+            if (!adaptive.Report(window)) return;
+
+            save.AutoDowngraded = true;
+            ApplyGraphics();
+            SaveNow();
+            Debug.Log("LUDO_PERF auto-reduced graphics to Low after sustained slow frames");
+        }
+
+        // Draw every first-use asset once, off-screen, behind the main menu, one step per frame.
+        System.Collections.IEnumerator WarmUp()
+        {
+            for (int i = 0; i < 5; i++) yield return null;
+            yield return StartCoroutine(dice.Warm());
+            yield return StartCoroutine(emotes.Warm());
+            yield return StartCoroutine(CrownView.Warm(board.transform));
+            yield return StartCoroutine(fx.Prewarm());
+        }
+
+        void ShowCurrentReport()
+        {
+            string text = perf.BuildReport();
+            perf.WriteReport(text);
+            ui.ShowReport(text);
+        }
+
+        /// <summary>
+        /// Plays four Hard bots against each other for three minutes and reports frame statistics.
+        /// Uses its own dice statistics and never writes the match, stats or seat setup: the player's save is untouched.
+        /// </summary>
+        void StartBenchmark()
+        {
+            if (benchmarkRoutine != null) return;
+            var game = new LudoGame(MatchConfig.ForPlayerCount(4, new RuleSettings()));
+            var session = new GameSession(game, new DiceService(new DiceStats()));
+            perf.BeginRun("benchmark: 4 Hard bots, classic rules, 3 minutes");
+            match.Begin(session, stats, save, board, dice, rig, ui, audio, emotes, director, fx, turn, benchmarkMode: true);
+            benchmarkRoutine = StartCoroutine(BenchmarkRoutine());
+        }
+
+        System.Collections.IEnumerator BenchmarkRoutine()
+        {
+            const float seconds = 180f;
+            ui.SetStatus("Benchmark running...");
+            for (float t = 0f; t < seconds; t += Time.unscaledDeltaTime) yield return null;
+
+            string text = perf.BuildReport();
+            perf.WriteReport(text);
+            benchmarkRoutine = null;
+            ShowMenu();
+            ui.ShowReport(text);
+        }
+
         // ------------------------------------------------------------------ flow
 
         void ShowMenu()
         {
+            if (benchmarkRoutine != null) { StopCoroutine(benchmarkRoutine); benchmarkRoutine = null; }
             match.Stop();
             director.Clear();
             turn.Hide();

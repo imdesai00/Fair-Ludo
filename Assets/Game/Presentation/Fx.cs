@@ -19,6 +19,9 @@ namespace Ludo.Presentation
         readonly Dictionary<FxKind, Mesh> meshes = new Dictionary<FxKind, Mesh>();
         int spawned;
 
+        /// <summary>Particle-count multiplier (0.5 on Low graphics).</summary>
+        public float Scale = 1f;
+
         static int ColorKey(Color c) => (Mathf.RoundToInt(c.r * 15f) << 8) | (Mathf.RoundToInt(c.g * 15f) << 4) | Mathf.RoundToInt(c.b * 15f);
 
         Mesh MeshFor(FxKind kind)
@@ -67,9 +70,24 @@ namespace Ludo.Presentation
             return ps;
         }
 
+        /// <summary>Creates every particle system the game will use, one per frame, so the first capture/finish never hitches.</summary>
+        public System.Collections.IEnumerator Prewarm()
+        {
+            var gold = new Color(1f, 0.85f, 0.2f);
+            SystemFor(FxKind.Star, gold); yield return null;
+            SystemFor(FxKind.Confetti, Color.white); yield return null;
+            SystemFor(FxKind.Spark, Color.white); yield return null;
+            foreach (var c in GameStyle.SeatColors)
+            {
+                SystemFor(FxKind.Confetti, c); yield return null;
+                SystemFor(FxKind.Spark, c); yield return null;
+            }
+        }
+
         /// <param name="upward">true = fountain (confetti, fireworks); false = full sphere.</param>
         public void Burst(FxKind kind, Vector3 position, Color color, int count, float speed, float lifetime, float size, bool upward = true)
         {
+            count = Mathf.CeilToInt(count * Scale);
             if (MotionSettings.Reduce || count <= 0) return;
             var ps = SystemFor(kind, color);
             var p = new ParticleSystem.EmitParams { position = position };
