@@ -13,7 +13,9 @@ ludo/
 │   │   │   ├── Dice/                   DiceService, DiceStats(+Data), RollResult      <- the ONLY place a roll is made
 │   │   │   ├── Rules/                  Board, RuleSettings, MatchConfig, Move, GameEvent, GameSnapshot, LudoGame
 │   │   │   ├── Bots/                   IBot, BotDifficulty, MoveEvaluator, Bots (Easy/Medium/Hard), BotFactory
-│   │   │   └── Session/                GameSession  (dice <-> engine glue + input lock + save hook)
+│   │   │   ├── Session/                GameSession  (dice <-> engine glue + input lock + save hook)
+│   │   │   ├── Layout/                 BoardLayout  (seat, token, progress -> grid point)
+│   │   │   └── Geometry/               Vec3, MeshData, MeshBuilder, SolidMeshes, DiceModel, Curves, CameraFraming, Themes (pure, tested)
 │   │   └── Presentation/             (steps 4-7)  Ludo.Presentation.asmdef -> references Ludo.Logic
 │   │       ├── Board/ Tokens/ Dice3D/ Camera/ UI/ Emotes/ Audio/ Haptics/ Save/ Settings/ Stats/
 │   └── Tests/Logic/                  Ludo.Logic.Tests.asmdef (EditMode, NUnit)

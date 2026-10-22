@@ -30,25 +30,27 @@ namespace Ludo.Presentation
     /// Throwaway greybox UI built entirely in code (uGUI, legacy Text). Replaced by TextMeshPro + designed
     /// screens in step 7; nothing here is meant to survive.
     /// </summary>
-    public sealed class GreyboxUI : MonoBehaviour
+    public sealed class HudUI : MonoBehaviour
     {
         public Action RollPressed, SkipPressed, ResumePressed, MenuPressed, DiceStatsPressed, ClosePanelPressed;
+        public Action<int> ThemeChanged;
         public Action<int, int, int> StartPressed; // players, mode (0 = vs bots, 1 = pass&play), bot level
 
         Font font;
         RectTransform safe;
-        Text status, dice, diceStatsText, resultsText, modeLabel, playersLabel, levelLabel;
+        Text status, dice, diceStatsText, resultsText, modeLabel, playersLabel, levelLabel, themeLabel;
         GameObject rollButton, skipOverlay, menuPanel, dicePanel, resultsPanel, resumeButton;
         Text rollLabel;
 
-        int players = 4, mode, level = 1;
+        int players = 4, mode, level = 1, theme;
+        static readonly string[] ThemeNames = { "Classic Wood", "Neon Night", "Garden" };
         static readonly string[] Modes = { "Vs Bots", "Pass & Play" };
         static readonly string[] Levels = { "Easy", "Medium", "Hard" };
 
-        public static GreyboxUI Create()
+        public static HudUI Create()
         {
-            var go = new GameObject("GreyboxUI");
-            var ui = go.AddComponent<GreyboxUI>();
+            var go = new GameObject("HudUI");
+            var ui = go.AddComponent<HudUI>();
             ui.Build();
             return ui;
         }
@@ -57,6 +59,8 @@ namespace Ludo.Presentation
 
         public void SetStatus(string s) => status.text = s;
 
+        public void SetTheme(int index) { theme = index; RefreshMenuLabels(); }
+
         public void SetDice(int value) => dice.text = value <= 0 ? "" : value.ToString();
 
         public void ShowRoll(bool visible, int seat = 0)
@@ -64,8 +68,8 @@ namespace Ludo.Presentation
             rollButton.SetActive(visible);
             if (visible)
             {
-                rollLabel.text = "ROLL\n" + GreyboxStyle.SeatNames[seat];
-                rollButton.GetComponent<Image>().color = GreyboxStyle.SeatColors[seat];
+                rollLabel.text = "ROLL\n" + GameStyle.SeatNames[seat];
+                rollButton.GetComponent<Image>().color = GameStyle.SeatColors[seat];
             }
         }
 
@@ -171,6 +175,9 @@ namespace Ludo.Presentation
             var levelBtn = NewButton("Level", menuPanel.transform, "", new Color(0.25f, 0.25f, 0.35f), () => { level = (level + 1) % 3; RefreshMenuLabels(); }, out levelLabel);
             Row(levelBtn, ref y);
 
+            var themeBtn = NewButton("Theme", menuPanel.transform, "", new Color(0.25f, 0.25f, 0.35f), () => { theme = (theme + 1) % ThemeNames.Length; RefreshMenuLabels(); ThemeChanged?.Invoke(theme); }, out themeLabel);
+            Row(themeBtn, ref y);
+
             var start = NewButton("Start", menuPanel.transform, "START NEW MATCH", new Color(0.8f, 0.4f, 0.05f), () => StartPressed?.Invoke(players, mode, level), out _);
             Row(start, ref y);
             var stats = NewButton("MenuStats", menuPanel.transform, "Dice fairness", new Color(0.25f, 0.25f, 0.35f), () => DiceStatsPressed?.Invoke(), out _);
@@ -184,6 +191,7 @@ namespace Ludo.Presentation
             modeLabel.text = "Mode: " + Modes[mode] + (mode == 0 ? "  (you = Red Circle)" : "  (humans share the phone)");
             playersLabel.text = "Players: " + players;
             levelLabel.text = "Bot level: " + Levels[level];
+            themeLabel.text = "Board: " + ThemeNames[theme];
             levelLabel.transform.parent.gameObject.SetActive(mode == 0);
         }
 

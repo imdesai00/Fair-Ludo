@@ -13,13 +13,13 @@ namespace Ludo.Presentation
     /// </summary>
     public sealed class MatchController : MonoBehaviour
     {
-        const float HopTime = 0.12f;
-
         GameSession session;
         DiceStats stats;
         SaveData save;
         BoardView board;
-        GreyboxUI ui;
+        DiceView dice;
+        CameraRig rig;
+        HudUI ui;
         readonly bool[] isBot = new bool[Board.SeatCount];
         readonly IBot[] bots = new IBot[Board.SeatCount];
 
@@ -28,13 +28,15 @@ namespace Ludo.Presentation
 
         LudoGame Game => session.Game;
 
-        public void Begin(GameSession newSession, DiceStats diceStats, SaveData saveData, BoardView boardView, GreyboxUI gui)
+        public void Begin(GameSession newSession, DiceStats diceStats, SaveData saveData, BoardView boardView, DiceView diceView, CameraRig cameraRig, HudUI gui)
         {
             StopAllCoroutines();
             session = newSession;
             stats = diceStats;
             save = saveData;
             board = boardView;
+            dice = diceView;
+            rig = cameraRig;
             ui = gui;
 
             for (int s = 0; s < Board.SeatCount; s++)
@@ -43,7 +45,8 @@ namespace Ludo.Presentation
                 bots[s] = isBot[s] ? BotFactory.Create((BotDifficulty)Mathf.Clamp(save.BotLevels[s], 0, 2)) : null;
             }
 
-            board.Build(Game.ToSnapshot().ActiveSeats, OnTokenClicked);
+            board.Build(Game.ToSnapshot().ActiveSeats, OnTokenClicked, save.Theme);
+            dice.Hide();
             session.StateChanged += OnStateChanged;
             ui.RollPressed = () => { if (awaitingRoll) rollRequested = true; };
             ui.SkipPressed = () => skip = true;
@@ -80,7 +83,8 @@ namespace Ludo.Presentation
             while (Game.Phase != GamePhase.GameOver)
             {
                 int seat = Game.CurrentSeat;
-                ui.SetStatus($"{GreyboxStyle.SeatNames[seat]}'s turn" + (isBot[seat] ? " (bot)" : ""));
+                rig.FocusSeat(seat);
+                ui.SetStatus($"{GameStyle.SeatNames[seat]}'s turn" + (isBot[seat] ? " (bot)" : ""));
 
                 if (Game.Phase == GamePhase.AwaitingRoll)
                 {
@@ -109,7 +113,7 @@ namespace Ludo.Presentation
                     }
                     else
                     {
-                        ui.SetStatus($"{GreyboxStyle.SeatNames[seat]}: rolled {Game.LastRoll}. Tap a glowing token.");
+                        ui.SetStatus($"{GameStyle.SeatNames[seat]}: rolled {Game.LastRoll}. Tap a glowing token.");
                         chosenToken = -1;
                         SetHighlights(true);
                         awaitingMove = true;
@@ -125,6 +129,7 @@ namespace Ludo.Presentation
                 }
             }
 
+            rig.Overview();
             ui.SetStatus("Game over");
             ui.ShowResults(BuildResultsText());
         }
@@ -153,14 +158,15 @@ namespace Ludo.Presentation
             switch (e.Kind)
             {
                 case GameEventKind.Rolled:
-                    // Cosmetic tumble: a fixed cycle, not a random one. The result was drawn before this runs.
-                    for (int i = 0; i < 8 && !skip; i++) { ui.SetDice(1 + (i + e.Value) % 6); yield return Wait(0.06f); }
+                    // The value was drawn by DiceService before this runs; the tumble only decorates it.
+                    ui.SetDice(0);
+                    yield return dice.Roll(e.Seat, e.Value, SkipRequested);
                     ui.SetDice(e.Value);
-                    yield return Wait(0.25f);
+                    yield return Wait(0.3f);
                     break;
 
                 case GameEventKind.NoLegalMove:
-                    ui.SetStatus($"{GreyboxStyle.SeatNames[e.Seat]}: no legal move");
+                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]}: no legal move");
                     yield return Wait(0.6f);
                     break;
 
@@ -173,7 +179,7 @@ namespace Ludo.Presentation
                 {
                     var tv = board.Get(e.Seat, e.Token);
                     tv.VisualProgress = 0;
-                    yield return Hop(tv, BoardView.TargetPosition(e.Seat, e.Token, 0));
+                    yield return tv.HopTo(BoardView.TargetPosition(e.Seat, e.Token, 0), 0.30f, 0.9f, true, SkipRequested);
                     break;
                 }
 
@@ -183,66 +189,38 @@ namespace Ludo.Presentation
                     for (int p = e.From + 1; p <= e.To; p++)
                     {
                         tv.VisualProgress = p;
-                        yield return Hop(tv, BoardView.TargetPosition(e.Seat, e.Token, p));
+                        yield return tv.HopTo(BoardView.TargetPosition(e.Seat, e.Token, p), 0.17f, 0.38f, p == e.To, SkipRequested);
                     }
                     break;
                 }
 
                 case GameEventKind.TokenCaptured:
                 {
-                    ui.SetStatus($"{GreyboxStyle.SeatNames[e.Seat]} captured {GreyboxStyle.SeatNames[e.OtherSeat]}!");
+                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} captured {GameStyle.SeatNames[e.OtherSeat]}!");
                     var victim = board.Get(e.OtherSeat, e.OtherToken);
                     victim.VisualProgress = Board.InBase;
-                    victim.SetRaised(true);
-                    yield return Glide(victim, BoardView.TargetPosition(e.OtherSeat, e.OtherToken, Board.InBase), 0.35f);
-                    victim.SetRaised(false);
+                    yield return victim.HopTo(BoardView.TargetPosition(e.OtherSeat, e.OtherToken, Board.InBase), 0.6f, 2.4f, true, SkipRequested);
                     break;
                 }
 
                 case GameEventKind.TokenReachedHome:
-                    ui.SetStatus($"{GreyboxStyle.SeatNames[e.Seat]} token is home!");
+                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} token is home!");
                     yield return Wait(0.35f);
                     break;
 
                 case GameEventKind.PlayerFinished:
-                    ui.SetStatus($"{GreyboxStyle.SeatNames[e.Seat]} finishes #{e.Value}");
+                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} finishes #{e.Value}");
                     yield return Wait(0.7f);
                     break;
 
                 case GameEventKind.ExtraRoll:
-                    ui.SetStatus($"{GreyboxStyle.SeatNames[e.Seat]} rolls again");
+                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} rolls again");
                     yield return Wait(0.4f);
                     break;
             }
         }
 
-        IEnumerator Hop(TokenView tv, Vector3 target)
-        {
-            tv.SetRaised(true);
-            Vector3 start = tv.transform.position;
-            for (float t = 0; t < HopTime && !skip; t += Time.deltaTime)
-            {
-                float k = t / HopTime;
-                tv.transform.position = Vector3.Lerp(start, target, k);
-                float s = 0.72f * (1f + 0.35f * Mathf.Sin(Mathf.PI * k)); // "height" in a top-down view = size
-                tv.transform.localScale = Vector3.one * s;
-                yield return null;
-            }
-            tv.transform.position = target;
-            tv.transform.localScale = Vector3.one * 0.72f;
-            tv.SetRaised(false);
-        }
-
-        IEnumerator Glide(TokenView tv, Vector3 target, float duration)
-        {
-            Vector3 start = tv.transform.position;
-            for (float t = 0; t < duration && !skip; t += Time.deltaTime)
-            {
-                tv.transform.position = Vector3.Lerp(start, target, t / duration);
-                yield return null;
-            }
-            tv.transform.position = target;
-        }
+        bool SkipRequested() => skip;
 
         IEnumerator Wait(float seconds)
         {
@@ -261,7 +239,7 @@ namespace Ludo.Presentation
         {
             var sb = new StringBuilder("RESULTS\n\n");
             for (int i = 0; i < Game.FinishOrder.Count; i++)
-                sb.Append(i + 1).Append(".  ").Append(GreyboxStyle.SeatNames[Game.FinishOrder[i]]).Append('\n');
+                sb.Append(i + 1).Append(".  ").Append(GameStyle.SeatNames[Game.FinishOrder[i]]).Append('\n');
             return sb.ToString();
         }
 
@@ -287,7 +265,7 @@ namespace Ludo.Presentation
             }
             sb.Append("Longest run without a six: ");
             for (int s = 0; s < Board.SeatCount; s++)
-                sb.Append(GreyboxStyle.SeatNames[s].Split(' ')[0]).Append(' ').Append(d.LongestSixGap[s]).Append(s < 3 ? "  " : "\n");
+                sb.Append(GameStyle.SeatNames[s].Split(' ')[0]).Append(' ').Append(d.LongestSixGap[s]).Append(s < 3 ? "  " : "\n");
         }
     }
 }

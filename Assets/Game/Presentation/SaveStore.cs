@@ -10,6 +10,7 @@ namespace Ludo.Presentation
     {
         public int Version = 1;
         public DiceStatsData Lifetime = new DiceStatsData();
+        public int Theme;
         public bool HasMatch;
         public GameSnapshot Match;
         /// <summary>0 = human, 1 = bot (per seat).</summary>

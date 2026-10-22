@@ -1,10 +1,16 @@
 using System;
+using System.Collections;
 using Ludo.Logic;
+using Ludo.Logic.Geometry;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
 namespace Ludo.Presentation
 {
+    /// <summary>
+    /// One pawn. The root sits on the board (and owns the touch collider); "Visual" is the child that bobs and
+    /// squashes, so squash pivots at the pawn's feet.
+    /// </summary>
     public sealed class TokenView : MonoBehaviour, IPointerClickHandler
     {
         public int Seat { get; private set; }
@@ -15,72 +21,109 @@ namespace Ludo.Presentation
 
         public Action<int, int> Clicked;
 
-        SpriteRenderer body, outline, halo;
-        bool highlighted;
-        float baseScale = 0.72f;
+        Transform visual, halo;
+        bool busy, highlighted;
+        float phase, baseScale = 1f;
 
-        public static TokenView Create(Transform parent, int seat, int token)
+        public static TokenView Create(Transform parent, int seat, int token, Mesh bodyMesh, Mesh haloMesh, Material bodyMat, Material haloMat)
         {
             var go = new GameObject($"Token s{seat} t{token}");
             go.transform.SetParent(parent, false);
             var view = go.AddComponent<TokenView>();
-            view.Init(seat, token);
+            view.Init(seat, token, bodyMesh, haloMesh, bodyMat, haloMat);
             return view;
         }
 
-        void Init(int seat, int token)
+        void Init(int seat, int token, Mesh bodyMesh, Mesh haloMesh, Material bodyMat, Material haloMat)
         {
             Seat = seat;
             Token = token;
             VisualProgress = Board.InBase;
+            phase = (seat * 4 + token) * 0.9f;
 
-            var shape = GreyboxStyle.ShapeFor(seat);
+            var v = new GameObject("Visual");
+            v.transform.SetParent(transform, false);
+            v.AddComponent<MeshFilter>().sharedMesh = bodyMesh;
+            var r = v.AddComponent<MeshRenderer>();
+            r.sharedMaterial = bodyMat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            r.receiveShadows = true;
+            visual = v.transform;
 
-            outline = Child("Outline", shape, Color.black, 1.2f, 11);
-            body = Child("Body", shape, GreyboxStyle.SeatColors[seat], 1f, 12);
-            halo = Child("Halo", SpriteFactory.Ring, Color.white, 1.7f, 10);
+            var h = new GameObject("Halo");
+            h.transform.SetParent(transform, false);
+            h.transform.localPosition = new Vector3(0f, 0.012f, 0f);
+            h.AddComponent<MeshFilter>().sharedMesh = haloMesh;
+            var hr = h.AddComponent<MeshRenderer>();
+            hr.sharedMaterial = haloMat;
+            hr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            hr.receiveShadows = false;
+            halo = h.transform;
             halo.gameObject.SetActive(false);
 
-            // Fat finger: the touch target is much bigger than the drawn token.
-            var hit = gameObject.AddComponent<CircleCollider2D>();
-            hit.radius = 1.05f;
-            transform.localScale = Vector3.one * baseScale;
+            // Fat finger: the touch target is far bigger than the drawn pawn.
+            var hit = gameObject.AddComponent<SphereCollider>();
+            hit.center = new Vector3(0f, 0.5f, 0f);
+            hit.radius = 0.85f;
         }
 
-        SpriteRenderer Child(string name, Sprite sprite, Color color, float scale, int order)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
-            go.transform.localScale = Vector3.one * scale;
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = sprite;
-            sr.color = color;
-            sr.sortingOrder = order;
-            return sr;
-        }
+        public void SetRest(Vector3 position) { transform.position = position; }
 
-        public void SetScale(float s) { baseScale = s; if (!highlighted) transform.localScale = Vector3.one * s; }
-
-        public void SetRaised(bool raised)
-        {
-            int add = raised ? 20 : 0;
-            outline.sortingOrder = 11 + add;
-            body.sortingOrder = 12 + add;
-            halo.sortingOrder = 10 + add;
-        }
+        public void SetScale(float s) { baseScale = s; transform.localScale = Vector3.one * s; }
 
         public void SetHighlighted(bool on)
         {
             highlighted = on;
             halo.gameObject.SetActive(on);
-            if (!on) transform.localScale = Vector3.one * baseScale;
         }
 
         void Update()
         {
-            if (!highlighted) return;
-            float pulse = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 8f);
-            transform.localScale = Vector3.one * baseScale * pulse;
+            if (busy) return;
+            float speed = highlighted ? 7f : 2.2f;
+            float amp = MotionSettings.Reduce ? 0f : (highlighted ? 0.09f : 0.035f);
+            visual.localPosition = new Vector3(0f, Mathf.Abs(Mathf.Sin(Time.time * speed + phase)) * amp, 0f);
+            if (highlighted)
+            {
+                float pulse = 1f + (MotionSettings.Reduce ? 0f : 0.10f * Mathf.Sin(Time.time * 7f));
+                halo.localScale = new Vector3(pulse, 1f, pulse);
+            }
+        }
+
+        /// <summary>Arc to <paramref name="target"/>; optional squash-and-stretch landing. Snaps instantly when skipped.</summary>
+        public IEnumerator HopTo(Vector3 target, float duration, float peak, bool squashOnLand, Func<bool> skip)
+        {
+            busy = true;
+            visual.localPosition = Vector3.zero;
+            Vector3 start = transform.position;
+            if (MotionSettings.Reduce) duration = 0f;
+
+            for (float t = 0f; t < duration && !skip(); t += Time.deltaTime)
+            {
+                float k = t / duration;
+                Vector3 p = Vector3.Lerp(start, target, k);
+                p.y += Curves.HopHeight(k, peak);
+                transform.position = p;
+                Curves.FlightScale(k, out float xz, out float y);
+                visual.localScale = new Vector3(xz, y, xz);
+                yield return null;
+            }
+
+            transform.position = target;
+            visual.localScale = Vector3.one;
+
+            if (squashOnLand && !MotionSettings.Reduce && !skip())
+            {
+                const float squashTime = 0.18f;
+                for (float t = 0f; t < squashTime && !skip(); t += Time.deltaTime)
+                {
+                    Curves.LandingSquash(t / squashTime, out float xz, out float y);
+                    visual.localScale = new Vector3(xz, y, xz);
+                    yield return null;
+                }
+            }
+            visual.localScale = Vector3.one;
+            busy = false;
         }
 
         public void OnPointerClick(PointerEventData eventData) => Clicked?.Invoke(Seat, Token);

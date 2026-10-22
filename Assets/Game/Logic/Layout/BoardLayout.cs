@@ -46,6 +46,9 @@ namespace Ludo.Logic
             return new GridPoint(x, y);
         }
 
+        /// <summary>Rotates a grid point 90 degrees counter-clockwise about the board centre, <paramref name="quarterTurns"/> times.</summary>
+        public static GridPoint RotateAboutCenter(float x, float y, int quarterTurns) => Rotate(new GridPoint(x, y), quarterTurns);
+
         // Same rotation for a direction vector (no translation).
         static GridPoint RotateVector(float dx, float dy, int quarterTurns)
         {
