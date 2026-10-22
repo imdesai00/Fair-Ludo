@@ -9,7 +9,7 @@ namespace Ludo.Presentation
 {
     public enum ScreenId { MainMenu, Setup, Settings, Stats, Fairness, Pause, Report }
 
-    public enum SettingKind { Music, Sfx, Haptics, ReduceMotion, Theme, Rules, Graphics, PerfOverlay }
+    public enum SettingKind { Music, Sfx, Haptics, ReduceMotion, Theme, Rules, Graphics, PerfOverlay, CameraFocus }
 
     /// <summary>What the screens read and edit. The app persists it and applies the side effects.</summary>
     public sealed class UiContext
@@ -317,7 +317,7 @@ namespace Ludo.Presentation
             }
         }
 
-        SegmentedView graphicsTabs;
+        SegmentedView graphicsTabs, cameraTabs;
         SwitchView overlaySwitch;
         Text graphicsNote;
 
@@ -338,6 +338,11 @@ namespace Ludo.Presentation
             });
             graphicsNote = Kit.Label(page, "", 28, UiTheme.TextDim);
             flow.Add(graphicsNote.rectTransform, 80, 18);
+
+            Card(page, flow, "Camera focus", "Gentle keeps the whole board in view. Zoom is closer but crops the far side.", 150, out _, 0);
+            var camRow = Kit.Rect("CameraRow", page);
+            flow.Add(camRow, 100, 18);
+            cameraTabs = new SegmentedView(Kit, camRow, new[] { "Off", "Gentle", "Zoom" }, save.CameraFocus, i => { save.CameraFocus = i; Hud.Changed(SettingKind.CameraFocus); });
 
             Card(page, flow, "Performance overlay", "Shows live fps, slowest frames, GC count and memory", 150, out var pr, 150);
             overlaySwitch = Kit.Switch(pr, save.PerfOverlay, on => { save.PerfOverlay = on; Hud.Changed(SettingKind.PerfOverlay); });
@@ -391,6 +396,7 @@ namespace Ludo.Presentation
             SyncRuleSwitches();
             RefreshThemes();
             graphicsTabs.Select(save.Graphics);
+            cameraTabs.Select(save.CameraFocus);
             overlaySwitch.Set(save.PerfOverlay, false);
             RefreshGraphicsNote();
             Refresh();

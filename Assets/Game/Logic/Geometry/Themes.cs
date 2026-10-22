@@ -35,7 +35,7 @@ namespace Ludo.Logic.Geometry
                 Mark = Rgba.FromBytes(70, 46, 28),
                 Ambient = Rgba.FromBytes(150, 130, 115),
                 Light = Rgba.FromBytes(255, 238, 214),
-                Shade = Rgba.FromBytes(120, 100, 140),
+                Shade = Rgba.FromBytes(188, 168, 204),
                 Glow = 0.0f, PadWhiten = 0.40f, DimWhiten = 0.80f
             },
             new BoardTheme
@@ -47,7 +47,7 @@ namespace Ludo.Logic.Geometry
                 Mark = Rgba.FromBytes(210, 240, 255),
                 Ambient = Rgba.FromBytes(70, 70, 120),
                 Light = Rgba.FromBytes(190, 200, 255),
-                Shade = Rgba.FromBytes(40, 30, 100),
+                Shade = Rgba.FromBytes(120, 108, 200),
                 Glow = 0.65f, PadWhiten = 0.0f, DimWhiten = 0.55f
             },
             new BoardTheme
@@ -59,7 +59,7 @@ namespace Ludo.Logic.Geometry
                 Mark = Rgba.FromBytes(56, 98, 56),
                 Ambient = Rgba.FromBytes(165, 190, 150),
                 Light = Rgba.FromBytes(255, 248, 224),
-                Shade = Rgba.FromBytes(90, 130, 130),
+                Shade = Rgba.FromBytes(168, 200, 192),
                 Glow = 0.10f, PadWhiten = 0.45f, DimWhiten = 0.82f
             }
         };

@@ -29,14 +29,14 @@ namespace Ludo.EditorTools
         [MenuItem("Ludo/Build/1. Apply Android release settings")]
         public static void ApplyAndroidSettingsMenu()
         {
-            ApplyAndroidSettings();
+            ApplyAndroidSettings(release: true);
             Debug.Log("Ludo: Android settings applied. Run 'Ludo/Build/2. Validate' next.");
         }
 
         [MenuItem("Ludo/Build/2. Validate settings")]
         public static void ValidateMenu()
         {
-            var problems = Validate(requireSigning: true);
+            var problems = Validate(requireSigning: true, release: true);
             if (problems.Count == 0) Debug.Log("Ludo: settings look good for a signed release build.");
             else Debug.LogWarning("Ludo: " + problems.Count + " problem(s):\n - " + string.Join("\n - ", problems));
         }
@@ -44,7 +44,7 @@ namespace Ludo.EditorTools
         [MenuItem("Ludo/Build/3. Android RELEASE bundle (.aab, signed)")]
         public static void BuildReleaseMenu() => BuildOrReport(release: true);
 
-        [MenuItem("Ludo/Build/Android debug APK (installs on your phone)")]
+        [MenuItem("Ludo/Build/Android debug APK (phone + online emulators: ARM64 + x86_64)")]
         public static void BuildDebugMenu() => BuildOrReport(release: false);
 
         /// <summary>Headless: unity -batchmode -quit -projectPath . -executeMethod Ludo.EditorTools.LudoBuild.BuildReleaseCli</summary>
@@ -66,7 +66,9 @@ namespace Ludo.EditorTools
 
         // ------------------------------------------------------------------ settings
 
-        public static void ApplyAndroidSettings()
+        /// <param name="release">Release = ARM64 only (what Google Play wants). Debug = ARM64 + x86_64 so the same APK also runs
+        /// on x86 emulators (Android Studio on Windows/Linux/Intel Mac, Appetize, BrowserStack...). Never upload the debug build.</param>
+        public static void ApplyAndroidSettings(bool release)
         {
             var android = NamedBuildTarget.Android;
 
@@ -78,7 +80,7 @@ namespace Ludo.EditorTools
             PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Medium);
             PlayerSettings.stripEngineCode = true;
 
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.targetArchitectures = release ? AndroidArchitecture.ARM64 : (AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto; // highest installed; the release check enforces >= 36
             PlayerSettings.Android.forceInternetPermission = false;                            // offline-only game
@@ -112,13 +114,13 @@ namespace Ludo.EditorTools
 
         // ------------------------------------------------------------------ validation
 
-        public static List<string> Validate(bool requireSigning)
+        public static List<string> Validate(bool requireSigning, bool release)
         {
             var p = new List<string>();
             var android = NamedBuildTarget.Android;
 
             if (PlayerSettings.GetScriptingBackend(android) != ScriptingImplementation.IL2CPP) p.Add("Scripting backend must be IL2CPP.");
-            if (PlayerSettings.Android.targetArchitectures != AndroidArchitecture.ARM64) p.Add("Target architectures must be ARM64 only.");
+            if (release && PlayerSettings.Android.targetArchitectures != AndroidArchitecture.ARM64) p.Add("Release builds must target ARM64 only.");
             if (PlayerSettings.Android.minSdkVersion != AndroidSdkVersions.AndroidApiLevel26) p.Add("Minimum API level must be 26.");
             if (PlayerSettings.defaultInterfaceOrientation != UIOrientation.Portrait) p.Add("Default orientation must be Portrait.");
             if (PlayerSettings.Android.forceInternetPermission) p.Add("'Internet Access' must not be Require (offline-only game).");
@@ -142,8 +144,8 @@ namespace Ludo.EditorTools
 
         static void Build(bool release)
         {
-            ApplyAndroidSettings();
-            var problems = Validate(requireSigning: release);
+            ApplyAndroidSettings(release);
+            var problems = Validate(requireSigning: release, release: release);
             if (problems.Count > 0) throw new InvalidOperationException("Fix these first:\n - " + string.Join("\n - ", problems));
 
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)

@@ -93,6 +93,7 @@ namespace Ludo.Presentation
             perf.OverlayVisible = save.PerfOverlay;
             perf.SecondElapsed += OnPerfSecond;
 
+            rig.Style = (CameraFraming.FocusStyle)Mathf.Clamp(save.CameraFocus, 0, 2);
             ApplyTheme();
             ApplyGraphics();
             ShowMenu();
@@ -129,6 +130,7 @@ namespace Ludo.Presentation
                 case SettingKind.Rules: break; // applies to the next new match
                 case SettingKind.Graphics: ApplyGraphics(); break;
                 case SettingKind.PerfOverlay: perf.OverlayVisible = save.PerfOverlay; break;
+                case SettingKind.CameraFocus: rig.Style = (CameraFraming.FocusStyle)Mathf.Clamp(save.CameraFocus, 0, 2); break;
             }
             saveAt = Time.unscaledTime + 0.4f;
         }
@@ -295,7 +297,7 @@ namespace Ludo.Presentation
             sun.shadowStrength = 0.75f;
             sun.shadowBias = 0.03f;
             sun.shadowNormalBias = 0.4f;
-            go.transform.rotation = Quaternion.Euler(52f, -28f, 0f); // from the upper-left, toward the camera side
+            go.transform.rotation = Quaternion.Euler(52f, -28f, 0f); // from the upper right, toward the camera side
         }
 
         void SetupEventSystem()

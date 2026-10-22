@@ -168,7 +168,7 @@ namespace Ludo.Presentation
             r.sharedMaterial = ToonMaterials.Create("Podium", MeshConvert.ToColor(Themes.All[0].Shade), 0f, 0.2f);
             r.receiveShadows = true;
 
-            rig.ShowPoint(StageOrigin.x + PodiumLayout.CenterX, StageOrigin.z, 0.5f);
+            rig.ShowPoint(StageOrigin.x + PodiumLayout.CenterX, StageOrigin.z, PodiumLayout.CameraZoom, PodiumLayout.CameraPitch);
             podiumRoutine = StartCoroutine(PodiumShow(finishOrder));
         }
 

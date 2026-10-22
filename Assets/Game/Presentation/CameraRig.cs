@@ -15,9 +15,13 @@ namespace Ludo.Presentation
 
         Camera cam;
         int focusSeat = -1;
+
+        /// <summary>Set from Settings > Advanced.</summary>
+        public CameraFraming.FocusStyle Style = CameraFraming.FocusStyle.Gentle;
         bool pointMode;
         Vector3 pointTarget;
         float pointZoom = 1f;
+        float pointPitch = CameraFraming.PitchDegrees;
         float shakeUntil, shakeStrength;
         Vector3 position, lookPoint, positionVelocity, lookVelocity;
 
@@ -37,9 +41,10 @@ namespace Ludo.Presentation
         public void FocusSeat(int seat) { focusSeat = seat; pointMode = false; }
 
         /// <summary>Look at an arbitrary spot (the podium stage). zoom 1 = fit the board width.</summary>
-        public void ShowPoint(float x, float z, float zoom)
+        public void ShowPoint(float x, float z, float zoom, float pitchDegrees = CameraFraming.PitchDegrees)
         {
             pointMode = true;
+            pointPitch = pitchDegrees;
             pointTarget = new Vector3(x, 0f, z);
             pointZoom = zoom;
         }
@@ -64,8 +69,8 @@ namespace Ludo.Presentation
         {
             float aspect = Mathf.Max(0.1f, cam.aspect);
             return pointMode
-                ? CameraFraming.Compute(aspect, pointTarget.x, pointTarget.z, pointZoom)
-                : CameraFraming.ForSeat(aspect, Mathf.Max(focusSeat, 0), focusSeat >= 0);
+                ? CameraFraming.Compute(aspect, pointTarget.x, pointTarget.z, pointZoom, pointPitch)
+                : CameraFraming.ForSeat(aspect, Mathf.Max(focusSeat, 0), focusSeat >= 0 ? Style : CameraFraming.FocusStyle.None);
         }
 
         static Vector3 ToUnity(Vec3 v) => new Vector3(v.X, v.Y, v.Z);

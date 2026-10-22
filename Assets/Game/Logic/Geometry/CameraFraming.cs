@@ -15,34 +15,89 @@ namespace Ludo.Logic.Geometry
         public const float BoardWidth = 15.6f;
         public const float VerticalFovDegrees = 48f;
         public const float PitchDegrees = 58f;
-        public const float Margin = 1.06f;
+
+        /// <summary>The board's outermost cell corners must sit inside this fraction of the screen half-width.</summary>
+        public const float TargetNdc = 0.96f;
+
+        static readonly float[] CornerCoords = { -0.5f, 14.5f };
 
         /// <summary>
-        /// <paramref name="focusAmount"/> 0 = whole board centred; 1 = fully shifted onto the seat's corner.
-        /// <paramref name="zoom"/> 1 = fit board width; &lt;1 moves closer.
+        /// Pose looking at (focusX, focusZ) from <paramref name="distance"/> away, tilted by <see cref="PitchDegrees"/>.
         /// </summary>
-        public static CameraPose Compute(float aspect, float focusX, float focusZ, float zoom)
+        public static CameraPose PoseAt(float focusX, float focusZ, float distance, float pitchDegrees = PitchDegrees)
         {
-            float halfV = (float)(VerticalFovDegrees * Math.PI / 360.0);
-            float tanHalfH = (float)Math.Tan(halfV) * Math.Max(aspect, 0.1f);
-            float distance = (BoardWidth * Margin * 0.5f) / tanHalfH * zoom;
-
-            float pitch = (float)(PitchDegrees * Math.PI / 180.0);
+            float pitch = (float)(pitchDegrees * Math.PI / 180.0);
             var look = new Vec3(focusX, 0f, focusZ);
             // Camera sits south of (below, on screen) the target and looks north (+Z) and down.
             var pos = look + new Vec3(0f, (float)Math.Sin(pitch), -(float)Math.Cos(pitch)) * distance;
             return new CameraPose(pos, look);
         }
 
-        /// <summary>Overview = board centre. Focus = pulled a quarter of the way toward the seat's base, slightly closer.</summary>
-        public static CameraPose ForSeat(float aspect, int seat, bool focus)
+        /// <summary>
+        /// Distance at which the whole board fits the screen WIDTH. Perspective makes the near edge of a tilted board
+        /// wider on screen than its centre, so this is solved against the near corners, not the centre line.
+        /// </summary>
+        public static float FitDistance(float aspect)
         {
-            if (!focus) return Compute(aspect, BoardLayout7, BoardLayout7, 1f);
-            var b = BoardLayout.BaseCenter(seat);
-            const float pull = 0.25f;
-            return Compute(aspect, BoardLayout7 + (b.X - BoardLayout7) * pull, BoardLayout7 + (b.Y - BoardLayout7) * pull, 0.9f);
+            float tanHalfH = (float)Math.Tan(VerticalFovDegrees * Math.PI / 360.0) * Math.Max(aspect, 0.1f);
+            float d = (BoardWidth * 0.5f) / tanHalfH;
+            for (int i = 0; i < 6; i++)
+            {
+                var pose = PoseAt(7f, 7f, d);
+                float worst = 0f;
+                foreach (float x in CornerCoords)
+                    foreach (float z in CornerCoords)
+                        if (Project(pose, aspect, x, 0.12f, z, out float nx, out _)) worst = Math.Max(worst, Math.Abs(nx));
+                if (worst < 1e-4f) break;
+                d *= worst / TargetNdc;
+            }
+            return d;
         }
 
-        const float BoardLayout7 = 7f;
+        /// <param name="zoom">1 = the whole board just fits the width; below 1 moves closer (and clips the edges).</param>
+        public static CameraPose Compute(float aspect, float focusX, float focusZ, float zoom, float pitchDegrees = PitchDegrees) =>
+            PoseAt(focusX, focusZ, FitDistance(aspect) * zoom, pitchDegrees);
+
+        /// <summary>Projects a world point to normalised device coordinates (-1..1 on screen) for a pose. Returns false when behind the camera.</summary>
+        public static bool Project(CameraPose pose, float aspect, float x, float y, float z, out float ndcX, out float ndcY)
+        {
+            ndcX = ndcY = 0f;
+            Vec3 f = (pose.LookAt - pose.Position).Normalized;
+            Vec3 right = Vec3.Cross(Vec3.Up, f).Normalized;     // Unity is left-handed
+            Vec3 up = Vec3.Cross(f, right);
+            Vec3 rel = new Vec3(x, y, z) - pose.Position;
+            float depth = Vec3.Dot(rel, f);
+            if (depth <= 0.01f) return false;
+
+            float tanHalf = (float)Math.Tan(VerticalFovDegrees * Math.PI / 360.0);
+            ndcX = Vec3.Dot(rel, right) / (depth * tanHalf * Math.Max(aspect, 0.1f));
+            ndcY = Vec3.Dot(rel, up) / (depth * tanHalf);
+            return true;
+        }
+
+        /// <summary>How the camera reacts to whose turn it is.</summary>
+        public enum FocusStyle
+        {
+            /// <summary>Always the full-board overview.</summary>
+            None = 0,
+            /// <summary>A small pan toward the active corner. Mathematically guaranteed never to push a board square off-screen.</summary>
+            Gentle = 1,
+            /// <summary>Real zoom toward the active corner. Looks dramatic but crops the far side of the board on a portrait phone.</summary>
+            Zoom = 2
+        }
+
+        public const float GentlePullX = 0.06f;
+        public const float ZoomPull = 0.25f;
+        public const float ZoomFactor = 0.92f;
+
+        public static CameraPose ForSeat(float aspect, int seat, FocusStyle style)
+        {
+            const float c = 7f;
+            if (style == FocusStyle.None) return Compute(aspect, c, c, 1f);
+            var b = BoardLayout.BaseCenter(seat);
+            if (style == FocusStyle.Gentle) return Compute(aspect, c + (b.X - c) * GentlePullX, c, 1f);
+            return Compute(aspect, c + (b.X - c) * ZoomPull, c + (b.Y - c) * ZoomPull, ZoomFactor);
+        }
+
     }
 }
