@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the exact same sources Unity compiles (Assets/Game/Logic), against
+       netstandard2.1 = the API surface Unity 6 exposes. Not used by Unity itself. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>Ludo.Logic</AssemblyName>
+    <RootNamespace>Ludo.Logic</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/Game/Logic/**/*.cs" />
+  </ItemGroup>
+</Project>
