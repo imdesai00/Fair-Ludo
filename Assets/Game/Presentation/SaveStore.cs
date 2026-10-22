@@ -16,6 +16,8 @@ namespace Ludo.Presentation
         /// <summary>Auto mode noticed sustained slowness and switched itself to Low.</summary>
         public bool AutoDowngraded;
         public bool PerfOverlay;
+        /// <summary>0 = off, 1 = gentle pan (default), 2 = zoom. See CameraFraming.FocusStyle.</summary>
+        public int CameraFocus = 1;
         public LocalStatsData Stats = new LocalStatsData();
         public RuleSettings Rules = new RuleSettings();
         /// <summary>The setup being edited on the Setup screen.</summary>

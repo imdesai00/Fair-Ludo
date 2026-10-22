@@ -17,6 +17,18 @@ namespace Ludo.Logic
             }
         }
 
+        public const float BlockHalfWidth = 1.0f;
+
+        /// <summary>World-x extent of all four blocks, relative to the stage origin.</summary>
+        public const float MinX = -2.4f - BlockHalfWidth;
+        public const float MaxX = 4.8f + BlockHalfWidth;
+
+        /// <summary>Camera zoom (fraction of the board-fit distance) that frames the whole podium with a margin. Verified by a projection test.</summary>
+        public const float CameraZoom = 0.66f;
+
+        /// <summary>A low camera angle so the different block heights actually read as a podium.</summary>
+        public const float CameraPitch = 28f;
+
         /// <summary>Stage centre in x, so the camera frames all four blocks.</summary>
         public const float CenterX = 1.2f;
     }

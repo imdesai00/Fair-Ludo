@@ -342,17 +342,66 @@ namespace Ludo.Logic.Tests
 
         // ------------------------------------------------------------------ camera
 
-        [Test]
-        public void Camera_FitsTheBoardWidthAtEveryPhoneAspect()
+        static readonly float[] Aspects = { 9f / 16f, 9f / 18f, 9f / 19.5f, 9f / 21f };
+        static readonly float[] CellCorners = { -0.5f, 14.5f };
+
+        static float WorstNdcX(CameraPose pose, float aspect)
         {
-            foreach (float aspect in new[] { 9f / 16f, 9f / 18f, 9f / 19.5f, 9f / 21f })
+            float worst = 0f;
+            foreach (float x in CellCorners)
+                foreach (float z in CellCorners)
+                {
+                    Assert.IsTrue(CameraFraming.Project(pose, aspect, x, 0.12f, z, out float nx, out float ny), "corner behind the camera");
+                    Assert.That(Math.Abs(ny), Is.LessThan(0.9f), "board must leave room above and below for the HUD");
+                    worst = Math.Max(worst, Math.Abs(nx));
+                }
+            return worst;
+        }
+
+        [Test]
+        public void Camera_Overview_ShowsEveryBoardSquareAtEveryPhoneAspect_IncludingTheNearCorners()
+        {
+            foreach (float aspect in Aspects)
             {
-                var pose = CameraFraming.Compute(aspect, 7, 7, 1f);
-                float dist = (pose.Position - pose.LookAt).Length;
-                float halfWidth = dist * (float)Math.Tan(CameraFraming.VerticalFovDegrees * Math.PI / 360.0) * aspect;
-                Assert.That(halfWidth, Is.GreaterThanOrEqualTo(CameraFraming.BoardWidth * 0.5f), "aspect " + aspect);
-                Assert.That(halfWidth, Is.LessThan(CameraFraming.BoardWidth * 0.5f * 1.2f), "not wastefully far");
+                float worst = WorstNdcX(CameraFraming.ForSeat(aspect, 0, CameraFraming.FocusStyle.None), aspect);
+                Assert.That(worst, Is.LessThanOrEqualTo(0.97f), "aspect " + aspect + ": near corners must not touch the screen edge");
+                Assert.That(worst, Is.GreaterThan(0.90f), "aspect " + aspect + ": and the board should still fill the width");
             }
+        }
+
+        [Test]
+        public void Camera_GentleFocus_NeverPushesASquareOffScreen_ForAnySeat()
+        {
+            foreach (float aspect in Aspects)
+                for (int seat = 0; seat < 4; seat++)
+                    Assert.That(WorstNdcX(CameraFraming.ForSeat(aspect, seat, CameraFraming.FocusStyle.Gentle), aspect), Is.LessThanOrEqualTo(0.995f), $"seat {seat}, aspect {aspect}");
+        }
+
+        [Test]
+        public void Camera_GentleFocus_StillMovesTowardTheActiveCorner()
+        {
+            var overview = CameraFraming.ForSeat(0.46f, 0, CameraFraming.FocusStyle.None);
+            var left = CameraFraming.ForSeat(0.46f, 0, CameraFraming.FocusStyle.Gentle);
+            var right = CameraFraming.ForSeat(0.46f, 1, CameraFraming.FocusStyle.Gentle);
+            Assert.That(left.LookAt.X, Is.LessThan(overview.LookAt.X));
+            Assert.That(right.LookAt.X, Is.GreaterThan(overview.LookAt.X));
+        }
+
+        [Test]
+        public void Camera_ZoomFocus_IsCloserAndHeadsToTheSeat_ButItDoesCropTheBoard()
+        {
+            var overview = CameraFraming.ForSeat(0.46f, 0, CameraFraming.FocusStyle.None);
+            for (int seat = 0; seat < 4; seat++)
+            {
+                var focus = CameraFraming.ForSeat(0.46f, seat, CameraFraming.FocusStyle.Zoom);
+                var b = BoardLayout.BaseCenter(seat);
+                Assert.That(Math.Abs(focus.LookAt.X - b.X) + Math.Abs(focus.LookAt.Z - b.Y), Is.LessThan(Math.Abs(overview.LookAt.X - b.X) + Math.Abs(overview.LookAt.Z - b.Y)));
+                Assert.That((focus.Position - focus.LookAt).Length, Is.LessThan((overview.Position - overview.LookAt).Length));
+            }
+            // documented trade-off: some seat's zoom crops a board corner on a portrait phone
+            bool anyCropped = false;
+            for (int seat = 0; seat < 4; seat++) anyCropped |= WorstNdcX(CameraFraming.ForSeat(0.46f, seat, CameraFraming.FocusStyle.Zoom), 0.46f) > 1f;
+            Assert.IsTrue(anyCropped, "if this ever fails, Zoom no longer crops and could become the default");
         }
 
         [Test]
@@ -366,20 +415,49 @@ namespace Ludo.Logic.Tests
         }
 
         [Test]
-        public void Camera_FocusPullsTowardTheActiveSeatAndZoomsIn()
+        public void Camera_Projection_PutsTheLookTargetInTheScreenCentre()
         {
-            var overview = CameraFraming.ForSeat(0.46f, 0, false);
-            Assert.AreEqual(7f, overview.LookAt.X, 1e-5f);
+            var pose = CameraFraming.Compute(0.46f, 7, 7, 1f);
+            Assert.IsTrue(CameraFraming.Project(pose, 0.46f, 7, 0, 7, out float nx, out float ny));
+            Assert.AreEqual(0f, nx, 1e-4f); Assert.AreEqual(0f, ny, 1e-4f);
+            Assert.IsFalse(CameraFraming.Project(pose, 0.46f, pose.Position.X, pose.Position.Y, pose.Position.Z - 5f, out _, out _), "behind the camera");
+            // grid +x is screen-right, grid +y (z) is screen-up
+            CameraFraming.Project(pose, 0.46f, 10, 0, 7, out float rx, out _);
+            CameraFraming.Project(pose, 0.46f, 7, 0, 10, out _, out float uy);
+            Assert.Greater(rx, 0f); Assert.Greater(uy, 0f);
+        }
 
-            for (int seat = 0; seat < 4; seat++)
+        [Test]
+        public void Podium_FitsOnScreenAtEveryAspect_WithPawnsAndCrown()
+        {
+            foreach (float aspect in Aspects)
             {
-                var focus = CameraFraming.ForSeat(0.46f, seat, true);
-                var b = BoardLayout.BaseCenter(seat);
-                float before = Math.Abs(overview.LookAt.X - b.X) + Math.Abs(overview.LookAt.Z - b.Y);
-                float after = Math.Abs(focus.LookAt.X - b.X) + Math.Abs(focus.LookAt.Z - b.Y);
-                Assert.That(after, Is.LessThan(before), "seat " + seat);
-                Assert.That((focus.Position - focus.LookAt).Length, Is.LessThan((overview.Position - overview.LookAt).Length), "zooms in");
+                var pose = CameraFraming.Compute(aspect, PodiumLayout.CenterX, 0f, PodiumLayout.CameraZoom, PodiumLayout.CameraPitch);
+                foreach (float x in new[] { PodiumLayout.MinX, PodiumLayout.MaxX })
+                    foreach (float y in new[] { 0f, 3.4f })        // floor, and the top of the crown over the winner
+                        foreach (float z in new[] { -1f, 1f })
+                        {
+                            Assert.IsTrue(CameraFraming.Project(pose, aspect, x, y, z, out float nx, out float ny));
+                            Assert.That(Math.Abs(nx), Is.LessThanOrEqualTo(0.92f), $"aspect {aspect}, x {x}");
+                            Assert.That(Math.Abs(ny), Is.LessThanOrEqualTo(0.9f));
+                        }
             }
+        }
+
+        [Test]
+        public void Podium_IsNotTinyOnScreen()
+        {
+            var pose = CameraFraming.Compute(9f / 19.5f, PodiumLayout.CenterX, 0f, PodiumLayout.CameraZoom, PodiumLayout.CameraPitch);
+            CameraFraming.Project(pose, 9f / 19.5f, PodiumLayout.MinX, 0f, 0f, out float l, out _);
+            CameraFraming.Project(pose, 9f / 19.5f, PodiumLayout.MaxX, 0f, 0f, out float r, out _);
+            Assert.That(r - l, Is.GreaterThan(1.4f), "the podium should fill most of the screen width");
+        }
+
+        [Test]
+        public void Themes_ShadeColoursAreLightEnoughNotToTurnPawnsIntoHoles()
+        {
+            foreach (var t in Themes.All)
+                Assert.That((t.Shade.R + t.Shade.G + t.Shade.B) / 3f, Is.GreaterThan(0.40f), t.Name + " shade is too dark (it is multiplied in linear space)");
         }
     }
 }
