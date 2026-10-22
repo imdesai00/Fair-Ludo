@@ -18,6 +18,7 @@ ludo/
 │   │   │   └── Geometry/               Vec3, MeshData, MeshBuilder, SolidMeshes, DiceModel, Curves, CameraFraming, Themes (pure, tested)
 │   │   │   ├── Art/ Emotes/            PixelCanvas (SDF rasteriser), EmoteArt (10 emotes x 4 frames), EmoteReactions
 │   │   │   └── Audio/                  Synth, SoundBank (10 SFX + music loop), HapticPatterns
+│   │   │   (Dice/FairnessReport, Rules/MatchSetup + LocalStats: what the menus show and allow - pure and tested)
 │   │   └── Presentation/             (steps 4-7)  Ludo.Presentation.asmdef -> references Ludo.Logic
 │   │       ├── Board/ Tokens/ Dice3D/ Camera/ UI/ Emotes/ Audio/ Haptics/ Save/ Settings/ Stats/
 │   └── Tests/Logic/                  Ludo.Logic.Tests.asmdef (EditMode, NUnit)

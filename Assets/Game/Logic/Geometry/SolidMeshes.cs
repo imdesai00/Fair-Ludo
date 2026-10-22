@@ -218,6 +218,21 @@ namespace Ludo.Logic.Geometry
             return m;
         }
 
+
+        /// <summary>Thin square frame that hugs a base pad: the "it's your turn" marker. Origin = pad centre, floor level.</summary>
+        public static MeshData BuildTurnFrame()
+        {
+            var m = new MeshData();
+            const float outer = 3.05f, thick = 0.16f, h = 0.05f;
+            float mid = outer - thick * 0.5f;
+            var white = Rgba.White;
+            MeshBuilder.AddBox(m, new Vec3(0f, h, -mid), new Vec3(outer, h, thick * 0.5f), white);
+            MeshBuilder.AddBox(m, new Vec3(0f, h, mid), new Vec3(outer, h, thick * 0.5f), white);
+            MeshBuilder.AddBox(m, new Vec3(-mid, h, 0f), new Vec3(thick * 0.5f, h, outer - thick), white);
+            MeshBuilder.AddBox(m, new Vec3(mid, h, 0f), new Vec3(thick * 0.5f, h, outer - thick), white);
+            return m;
+        }
+
         // ------------------------------------------------------------------ ambient motes
 
         public static MeshData BuildMote()

@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.Text;
 using Ludo.Logic;
 using Ludo.Logic.Audio;
 using Ludo.Logic.Bots;
@@ -25,6 +24,7 @@ namespace Ludo.Presentation
         EmoteSystem emotes;
         CelebrationDirector director;
         Fx fx;
+        TurnIndicator turn;
         bool[] active = new bool[Board.SeatCount];
         readonly bool[] isBot = new bool[Board.SeatCount];
         readonly IBot[] bots = new IBot[Board.SeatCount];
@@ -35,7 +35,7 @@ namespace Ludo.Presentation
         LudoGame Game => session.Game;
 
         public void Begin(GameSession newSession, DiceStats diceStats, SaveData saveData, BoardView boardView, DiceView diceView, CameraRig cameraRig, HudUI gui,
-                          AudioManager audioManager, EmoteSystem emoteSystem, CelebrationDirector celebrations, Fx effects)
+                          AudioManager audioManager, EmoteSystem emoteSystem, CelebrationDirector celebrations, Fx effects, TurnIndicator turnIndicator)
         {
             StopAllCoroutines();
             session = newSession;
@@ -49,6 +49,7 @@ namespace Ludo.Presentation
             emotes = emoteSystem;
             director = celebrations;
             fx = effects;
+            turn = turnIndicator;
             director.Clear();
 
             for (int s = 0; s < Board.SeatCount; s++)
@@ -62,11 +63,13 @@ namespace Ludo.Presentation
             dice.Hide();
             dice.Impact -= OnDiceImpact;
             dice.Impact += OnDiceImpact;
+            session.EventsProduced += OnEvents;
             session.StateChanged += OnStateChanged;
             ui.RollPressed = () => { if (awaitingRoll) rollRequested = true; };
             ui.SkipPressed = () => { skip = true; emotes.HideAll(); };
             ui.EmotePicked = OnEmotePicked;
-            ui.ShowEmoteButton(true);
+            ui.BeginMatch();
+            ui.UpdatePlayers(Game);
             audio.StartMusic();
 
             StartCoroutine(Run());
@@ -78,9 +81,13 @@ namespace Ludo.Presentation
             if (director != null) director.Clear();
             if (ui != null) ui.ShowEmoteButton(false);
             if (dice != null) dice.Impact -= OnDiceImpact;
-            if (session != null) session.StateChanged -= OnStateChanged;
+            if (session != null) { session.StateChanged -= OnStateChanged; session.EventsProduced -= OnEvents; }
+            if (turn != null) turn.Hide();
             awaitingRoll = awaitingMove = false;
         }
+
+        // Stats are counted in the same step as the save (EventsProduced fires right before StateChanged).
+        void OnEvents(List<GameEvent> events) => save.Stats.Record(events);
 
         // Runs BEFORE any animation: the drawn roll is on disk before the dice "lands".
         void OnStateChanged(GameSession s)
@@ -121,8 +128,11 @@ namespace Ludo.Presentation
             SyncAll();
             while (Game.Phase != GamePhase.GameOver)
             {
+                while (ui.Blocking) yield return null;   // pause menu / settings open: hold the match between actions
                 int seat = Game.CurrentSeat;
                 rig.FocusSeat(seat);
+                turn.Show(seat);
+                ui.UpdatePlayers(Game);
                 ui.SetStatus($"{GameStyle.SeatNames[seat]}'s turn" + (isBot[seat] ? " (bot)" : ""));
 
                 if (Game.Phase == GamePhase.AwaitingRoll)
@@ -168,10 +178,12 @@ namespace Ludo.Presentation
                 }
             }
 
+            turn.Hide();
+            ui.UpdatePlayers(Game);
             ui.ShowEmoteButton(false);
             ui.SetStatus("");
             director.StartPodium(Game.FinishOrder);
-            ui.ShowResults(BuildResultsText());
+            ui.ShowResults(Game);
         }
 
         void SetHighlights(bool on)
@@ -284,39 +296,8 @@ namespace Ludo.Presentation
             foreach (var tv in board.Tokens)
                 if (tv != null) tv.VisualProgress = Game.GetProgress(tv.Seat, tv.Token);
             board.Relayout();
+            ui.UpdatePlayers(Game);
         }
 
-        string BuildResultsText()
-        {
-            var sb = new StringBuilder("RESULTS\n\n");
-            for (int i = 0; i < Game.FinishOrder.Count; i++)
-                sb.Append(i + 1).Append(".  ").Append(GameStyle.SeatNames[Game.FinishOrder[i]]).Append('\n');
-            return sb.ToString();
-        }
-
-        public static string DescribeStats(DiceStats stats)
-        {
-            var sb = new StringBuilder();
-            AppendBlock(sb, "THIS SESSION", stats.Session);
-            sb.Append('\n');
-            AppendBlock(sb, "LIFETIME", stats.Lifetime);
-            sb.Append("\nEvery roll is independent. Streaks happen in real randomness.");
-            return sb.ToString();
-        }
-
-        static void AppendBlock(StringBuilder sb, string title, DiceStatsData d)
-        {
-            sb.Append(title).Append("  -  ").Append(d.TotalRolls).Append(" rolls\n");
-            for (int face = 1; face <= 6; face++)
-            {
-                double pct = d.FacePercent(face);
-                int bars = Mathf.RoundToInt((float)pct / 2f);
-                sb.Append(face).Append("  ").Append(new string('#', bars)).Append(' ')
-                  .Append(pct.ToString("0.0")).Append("%  (").Append(d.FaceCount(face)).Append(")\n");
-            }
-            sb.Append("Longest run without a six: ");
-            for (int s = 0; s < Board.SeatCount; s++)
-                sb.Append(GameStyle.SeatNames[s].Split(' ')[0]).Append(' ').Append(d.LongestSixGap[s]).Append(s < 3 ? "  " : "\n");
-        }
     }
 }

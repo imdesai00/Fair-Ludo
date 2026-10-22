@@ -119,6 +119,14 @@ namespace Ludo.Logic.Art
                 float r = i % 2 == 0 ? outer : inner;
                 poly.Add((cx + r * (float)Math.Cos(a), cy + r * (float)Math.Sin(a)));
             }
+            Polygon(poly, c);
+        }
+
+        /// <summary>Filled polygon (any simple polygon, convex or not), anti-aliased.</summary>
+        public void Polygon(IList<(float x, float y)> poly, Rgba c)
+        {
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            foreach (var p in poly) { minX = Math.Min(minX, p.x); minY = Math.Min(minY, p.y); maxX = Math.Max(maxX, p.x); maxY = Math.Max(maxY, p.y); }
             Fill((u, v) =>
             {
                 // distance to the polygon edges, signed by inside/outside (even-odd).
@@ -129,7 +137,7 @@ namespace Ludo.Logic.Art
                     if ((poly[i].y > v) != (poly[j].y > v) && u < (poly[j].x - poly[i].x) * (v - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) inside = !inside;
                 }
                 return inside ? -best : best;
-            }, c, cx - outer, cy - outer, cx + outer, cy + outer);
+            }, c, minX, minY, maxX, maxY);
         }
 
         // ------------------------------------------------------------------ output

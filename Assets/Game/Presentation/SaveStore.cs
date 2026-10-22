@@ -11,6 +11,12 @@ namespace Ludo.Presentation
         public int Version = 1;
         public DiceStatsData Lifetime = new DiceStatsData();
         public int Theme;
+        public LocalStatsData Stats = new LocalStatsData();
+        public RuleSettings Rules = new RuleSettings();
+        /// <summary>The setup being edited on the Setup screen.</summary>
+        public MatchSetup Setup = MatchSetup.Default(SetupMode.VsBots);
+        /// <summary>The setup of the match in progress (used by Rematch and by the HUD's player labels).</summary>
+        public MatchSetup MatchSetup = MatchSetup.Default(SetupMode.VsBots);
         public float MusicVolume = 0.6f;
         public float SfxVolume = 0.9f;
         public bool Haptics = true;
@@ -36,6 +42,13 @@ namespace Ludo.Presentation
                 if (data == null || data.Version != 1) return new SaveData();
                 if (data.Lifetime == null) data.Lifetime = new DiceStatsData();
                 data.Lifetime.Normalize();
+                if (data.Stats == null) data.Stats = new LocalStatsData();
+                data.Stats.Normalize();
+                if (data.Rules == null) data.Rules = new RuleSettings();
+                if (data.Setup == null) data.Setup = MatchSetup.Default(SetupMode.VsBots);
+                data.Setup.Normalize();
+                if (data.MatchSetup == null) data.MatchSetup = MatchSetup.Default(SetupMode.VsBots);
+                data.MatchSetup.Normalize();
                 if (data.SeatKinds == null || data.SeatKinds.Length != Board.SeatCount) data.SeatKinds = new int[Board.SeatCount];
                 if (data.BotLevels == null || data.BotLevels.Length != Board.SeatCount) data.BotLevels = new int[Board.SeatCount];
                 return data;

@@ -23,5 +23,26 @@ namespace Ludo.Logic
         public bool AutoMoveSingle = true;
 
         public RuleSettings Clone() => (RuleSettings)MemberwiseClone();
+
+        /// <summary>How many toggles differ from the classic defaults (all on).</summary>
+        public int CountChangedFromClassic()
+        {
+            var classic = new RuleSettings();
+            int n = 0;
+            if (ExtraRollOnSix != classic.ExtraRollOnSix) n++;
+            if (ThreeSixesForfeit != classic.ThreeSixesForfeit) n++;
+            if (ExtraRollOnCapture != classic.ExtraRollOnCapture) n++;
+            if (SafeSquares != classic.SafeSquares) n++;
+            if (ExtraRollOnHome != classic.ExtraRollOnHome) n++;
+            if (AutoMoveSingle != classic.AutoMoveSingle) n++;
+            return n;
+        }
+
+        public void ResetToClassic()
+        {
+            var c = new RuleSettings();
+            ExtraRollOnSix = c.ExtraRollOnSix; ThreeSixesForfeit = c.ThreeSixesForfeit; ExtraRollOnCapture = c.ExtraRollOnCapture;
+            SafeSquares = c.SafeSquares; ExtraRollOnHome = c.ExtraRollOnHome; AutoMoveSingle = c.AutoMoveSingle;
+        }
     }
 }

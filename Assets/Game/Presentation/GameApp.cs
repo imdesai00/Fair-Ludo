@@ -1,6 +1,5 @@
 using Ludo.Logic;
 using Ludo.Logic.Audio;
-using Ludo.Logic.Bots;
 using Ludo.Logic.Geometry;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -21,9 +20,11 @@ namespace Ludo.Presentation
         EmoteSystem emotes;
         Fx fx;
         CelebrationDirector director;
+        TurnIndicator turn;
         MatchController match;
         SaveData save;
         DiceStats stats;
+        float saveAt = -1f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
@@ -52,21 +53,13 @@ namespace Ludo.Presentation
             SetupLight();
             SetupEventSystem();
 
-            ui = HudUI.Create();
-            ui.StartPressed = StartNew;
-            ui.ResumePressed = Resume;
-            ui.DiceStatsPressed = () => ui.ShowDiceStats(MatchController.DescribeStats(stats));
-            ui.ClosePanelPressed = () => ui.HideOverlays();
-            ui.MenuPressed = ShowMenu;
-            ui.ThemeChanged = SetTheme;
-            ui.SetTheme(save.Theme);
-            ui.RematchPressed = Rematch;
-            ui.SettingsPressed = () => ui.ShowSettings(true);
-            ui.MusicChanged = v => { save.MusicVolume = v; audio.SetMusicVolume(v); SaveStore.Save(save); };
-            ui.SfxChanged = v => { save.SfxVolume = v; audio.SetSfxVolume(v); audio.Play(Sfx.Click); SaveStore.Save(save); };
-            ui.HapticsChanged = on => { save.Haptics = on; Haptics.Enabled = on; Haptics.Play(HapticKind.Thud); SaveStore.Save(save); };
-            ui.ReduceMotionChanged = on => { save.ReduceMotion = on; MotionSettings.Reduce = on; SaveStore.Save(save); };
-            ui.SetSettings(save.MusicVolume, save.SfxVolume, save.Haptics, save.ReduceMotion);
+            ui = HudUI.Create(new UiContext { Save = save, Dice = stats });
+            ui.StartRequested = StartNew;
+            ui.ResumeRequested = Resume;
+            ui.RematchRequested = Rematch;
+            ui.QuitToMenuRequested = ShowMenu;
+            ui.ResetStatsRequested = SaveNow;
+            ui.SettingChanged = OnSettingChanged;
 
             board = new GameObject("Board").AddComponent<BoardView>();
             board.Build(new[] { true, true, true, true }, null, save.Theme); // menu backdrop
@@ -74,8 +67,11 @@ namespace Ludo.Presentation
             dice.Build();
             motes = new GameObject("Motes").AddComponent<AmbientMotes>();
             motes.Build();
+            turn = TurnIndicator.Create(board.transform.parent);
+
             audio = gameObject.AddComponent<AudioManager>();
             StartCoroutine(audio.Build(save.MusicVolume, save.SfxVolume));
+            ui.SetClickSound(() => audio.Play(Sfx.Click));
             fx = new GameObject("Fx").AddComponent<Fx>();
             emotes = new GameObject("Emotes").AddComponent<EmoteSystem>();
             emotes.Build(cam, audio);
@@ -88,36 +84,38 @@ namespace Ludo.Presentation
 
             ApplyTheme();
             ShowMenu();
-
-            if (ToonMaterials.UsingFallback)
-                ui.SetStatus("Toon shader failed to compile - flat fallback in use. See Console.");
         }
 
-        // ------------------------------------------------------------------ flow
-
-        void ShowMenu()
+        void Update()
         {
-            match.Stop();
-            director.Clear();
-            rig.Overview();
-            ui.HideOverlays();
-            ui.ShowRoll(false);
-            ui.SetSkipOverlay(false);
-            if (!ToonMaterials.UsingFallback) ui.SetStatus("");
-            ui.SetDice(0);
-            dice.Hide();
-            board.Build(new[] { true, true, true, true }, null, save.Theme);
-            ui.ShowMenu(true, CanResume());
+            // Sliders fire many changes per second; write the file once they settle.
+            if (saveAt >= 0f && Time.unscaledTime >= saveAt) SaveNow();
         }
 
-        bool CanResume() => save.HasMatch && save.Match != null && LudoGame.TryRestore(save.Match, out _);
+        void OnApplicationPause(bool paused) { if (paused && save != null) SaveNow(); }
 
-        void SetTheme(int index)
+        void OnApplicationQuit() { if (save != null) SaveNow(); }
+
+        void SaveNow()
         {
-            save.Theme = index;
-            board.ApplyTheme(index);
-            ApplyTheme();
+            saveAt = -1f;
             SaveStore.Save(save);
+        }
+
+        // ------------------------------------------------------------------ settings
+
+        void OnSettingChanged(SettingKind kind)
+        {
+            switch (kind)
+            {
+                case SettingKind.Music: audio.SetMusicVolume(save.MusicVolume); break;
+                case SettingKind.Sfx: audio.SetSfxVolume(save.SfxVolume); break;
+                case SettingKind.Haptics: Haptics.Enabled = save.Haptics; Haptics.Play(HapticKind.Thud); break;
+                case SettingKind.ReduceMotion: MotionSettings.Reduce = save.ReduceMotion; break;
+                case SettingKind.Theme: board.ApplyTheme(save.Theme); ApplyTheme(); break;
+                case SettingKind.Rules: break; // applies to the next new match
+            }
+            saveAt = Time.unscaledTime + 0.4f;
         }
 
         void ApplyTheme()
@@ -131,33 +129,29 @@ namespace Ludo.Presentation
             motes.ApplyTheme(theme);
         }
 
-        void StartNew(int players, int mode, int level)
-        {
-            var config = MatchConfig.ForPlayerCount(players);
-            var game = new LudoGame(config);
+        // ------------------------------------------------------------------ flow
 
-            for (int s = 0; s < Board.SeatCount; s++)
-            {
-                bool bot = mode == 0 && config.ActiveSeats[s] && s != 0;
-                save.SeatKinds[s] = bot ? 1 : 0;
-                save.BotLevels[s] = level;
-            }
-            Launch(game);
+        void ShowMenu()
+        {
+            match.Stop();
+            director.Clear();
+            turn.Hide();
+            rig.Overview();
+            dice.Hide();
+            board.Build(new[] { true, true, true, true }, null, save.Theme);
+            ui.ShowMainMenu(CanResume());
         }
 
-        /// <summary>Same players, same bot level, fresh game.</summary>
-        void Rematch()
+        bool CanResume() => save.HasMatch && save.Match != null && LudoGame.TryRestore(save.Match, out _);
+
+        void StartNew(MatchSetup setup)
         {
-            var snap = save.Match;
-            int players = 0, firstBot = -1;
-            for (int s = 0; s < Board.SeatCount; s++)
-            {
-                if (snap == null || snap.ActiveSeats == null || !snap.ActiveSeats[s]) continue;
-                players++;
-                if (save.SeatKinds[s] == 1 && firstBot < 0) firstBot = s;
-            }
-            if (players < 2) { ShowMenu(); return; }
-            StartNew(players, firstBot >= 0 ? 0 : 1, firstBot >= 0 ? save.BotLevels[firstBot] : 1);
+            if (!setup.IsValid(out _)) return;
+
+            save.MatchSetup = setup.Clone();
+            save.SeatKinds = setup.SeatKinds();
+            save.BotLevels = (int[])setup.BotLevels.Clone();
+            Launch(new LudoGame(setup.ToConfig(save.Rules)));
         }
 
         void Resume()
@@ -166,15 +160,16 @@ namespace Ludo.Presentation
             Launch(game);
         }
 
+        /// <summary>Same seats, same bot levels, fresh game (and the rules currently selected in Settings).</summary>
+        void Rematch() => StartNew(save.MatchSetup.Clone());
+
         void Launch(LudoGame game)
         {
-            ui.ShowMenu(false, false);
-            ui.HideOverlays();
             var session = new GameSession(game, new DiceService(stats));
             save.HasMatch = true;
             save.Match = game.ToSnapshot();
-            SaveStore.Save(save);
-            match.Begin(session, stats, save, board, dice, rig, ui, audio, emotes, director, fx);
+            SaveNow();
+            match.Begin(session, stats, save, board, dice, rig, ui, audio, emotes, director, fx, turn);
         }
 
         // ------------------------------------------------------------------ scene setup
