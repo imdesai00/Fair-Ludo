@@ -17,3 +17,10 @@ keystore.properties
 LogicTests/**/bin/
 LogicTests/**/obj/
 *.swp
+
+# web edition / android wrapper
+web/node_modules/
+web/dist/
+web/shots/
+android/build/
+!releases/*.apk
