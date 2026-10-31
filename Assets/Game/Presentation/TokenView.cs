@@ -23,7 +23,7 @@ namespace Ludo.Presentation
 
         Transform visual, halo;
         bool busy, highlighted;
-        float phase, baseScale = 1f;
+        float phase, baseScale = SolidMeshes.PawnScale;
 
         public static TokenView Create(Transform parent, int seat, int token, Mesh bodyMesh, Mesh haloMesh, Material bodyMat, Material haloMat)
         {

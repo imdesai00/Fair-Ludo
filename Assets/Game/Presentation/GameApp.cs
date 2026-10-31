@@ -1,5 +1,6 @@
 using Ludo.Logic;
 using Ludo.Logic.Audio;
+using Ludo.Logic.Data;
 using Ludo.Logic.Geometry;
 using Ludo.Logic.Perf;
 using UnityEngine;
@@ -30,6 +31,7 @@ namespace Ludo.Presentation
         SaveData save;
         DiceStats stats;
         float saveAt = -1f;
+        int laidOutW, laidOutH;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
@@ -48,8 +50,7 @@ namespace Ludo.Presentation
 
         void Start()
         {
-            save = SaveStore.Load();
-            save.Theme = Mathf.Clamp(save.Theme, 0, Themes.All.Length - 1);
+            save = SaveStore.Load(Themes.All.Length);
             stats = new DiceStats(save.Lifetime); // session counters start at zero on every launch
             Haptics.Enabled = save.Haptics;
             MotionSettings.Reduce = save.ReduceMotion;
@@ -65,6 +66,7 @@ namespace Ludo.Presentation
             ui.QuitToMenuRequested = ShowMenu;
             ui.ResetStatsRequested = SaveNow;
             ui.SettingChanged = OnSettingChanged;
+            LayoutCards();
             ui.BenchmarkRequested = StartBenchmark;
             ui.ReportRequested = ShowCurrentReport;
 
@@ -100,8 +102,17 @@ namespace Ludo.Presentation
             StartCoroutine(WarmUp());
         }
 
+        // The four player cards hug the board's corners, so their positions depend on the phone's shape.
+        void LayoutCards()
+        {
+            laidOutW = Screen.width; laidOutH = Screen.height;
+            HudLayout.BoardEdges(Mathf.Max(0.1f, cam.aspect), out float top, out float bottom);
+            ui.LayoutCards(top, bottom);
+        }
+
         void Update()
         {
+            if (cam != null && ui != null && (Screen.width != laidOutW || Screen.height != laidOutH)) LayoutCards();
             // Sliders fire many changes per second; write the file once they settle.
             if (saveAt >= 0f && Time.unscaledTime >= saveAt) SaveNow();
         }
@@ -130,6 +141,7 @@ namespace Ludo.Presentation
                 case SettingKind.Rules: break; // applies to the next new match
                 case SettingKind.Graphics: ApplyGraphics(); break;
                 case SettingKind.PerfOverlay: perf.OverlayVisible = save.PerfOverlay; break;
+                case SettingKind.Profile: break; // saved below; the menu and cards read it live
                 case SettingKind.CameraFocus: rig.Style = (CameraFraming.FocusStyle)Mathf.Clamp(save.CameraFocus, 0, 2); break;
             }
             saveAt = Time.unscaledTime + 0.4f;
@@ -292,7 +304,7 @@ namespace Ludo.Presentation
             var go = new GameObject("Sun");
             sun = go.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.05f;
+            sun.intensity = 0.85f;
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 0.75f;
             sun.shadowBias = 0.03f;

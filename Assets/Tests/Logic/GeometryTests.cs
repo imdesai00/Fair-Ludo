@@ -278,9 +278,47 @@ namespace Ludo.Logic.Tests
         [Test]
         public void Themes_AreThreeAndDistinct()
         {
-            Assert.AreEqual(3, Themes.All.Length);
-            CollectionAssert.AreEqual(new[] { "Classic Wood", "Neon Night", "Garden" }, Themes.All.Select(t => t.Name).ToArray());
-            Assert.AreEqual(3, Themes.All.Select(t => (t.Background.R, t.Background.G, t.Background.B)).Distinct().Count());
+            Assert.AreEqual(4, Themes.All.Length);
+            CollectionAssert.AreEqual(new[] { "Classic", "Neon Night", "Garden", "Classic Wood" }, Themes.All.Select(t => t.Name).ToArray());
+            Assert.AreEqual(4, Themes.All.Select(t => (t.GroundInner.R, t.GroundInner.G, t.GroundInner.B)).Distinct().Count());
+            foreach (var t in Themes.All) Assert.That(t.GroundInner.R + t.GroundInner.G + t.GroundInner.B, Is.GreaterThan(t.GroundOuter.R + t.GroundOuter.G + t.GroundOuter.B), t.Name + ": the table is lighter in the middle than at the edge");
+        }
+
+        [Test]
+        public void Ground_IsAnUpFacingGradientBelowTheBoard()
+        {
+            foreach (var theme in Themes.All)
+            {
+                var g = SolidMeshes.BuildGround(theme);
+                AssertWellFormed(g);
+                AssertWindingMatchesNormals(g);
+                for (int t = 0; t < g.TriangleCount; t++)
+                    Assert.That(Tri(g, t, out _, out _, out _).Normalized.Y, Is.GreaterThan(0.99f), "ground triangle " + t + " must face up");
+                Assert.That(g.Positions.Max(p => p.Y), Is.LessThan(-0.7f), "below the frame");
+                Assert.That(g.Positions.Max(p => p.X), Is.GreaterThan(50f), "big enough to fill the view past the board");
+                Assert.That(g.TriangleCount, Is.LessThan(4000));
+
+                // colour at the board centre is brighter than at the far edge
+                int centre = 0, edge = 0; float cd = float.MaxValue, ed = 0;
+                for (int i = 0; i < g.VertexCount; i++)
+                {
+                    float d = (float)Math.Sqrt((g.Positions[i].X - 7) * (g.Positions[i].X - 7) + (g.Positions[i].Z - 7) * (g.Positions[i].Z - 7));
+                    if (d < cd) { cd = d; centre = i; }
+                    if (d > ed) { ed = d; edge = i; }
+                }
+                float Lum(Rgba c) => c.R + c.G + c.B;
+                Assert.That(Lum(g.Colors[centre]), Is.GreaterThan(Lum(g.Colors[edge])), theme.Name);
+            }
+        }
+
+        [Test]
+        public void Board_HasWhiteYardsAndRingsInEveryCorner()
+        {
+            var m = SolidMeshes.BuildBoard(Themes.All[0], new[] { true, true, true, true });
+            var yard = Themes.All[0].Yard;
+            int yardVerts = 0;
+            for (int i = 0; i < m.VertexCount; i++) if (m.Colors[i].R == yard.R && m.Colors[i].G == yard.G && m.Colors[i].B == yard.B) yardVerts++;
+            Assert.That(yardVerts, Is.GreaterThan(4 * 4 * 24), "four yards, each with four white ring centres");
         }
 
         [Test]
@@ -451,6 +489,36 @@ namespace Ludo.Logic.Tests
             CameraFraming.Project(pose, 9f / 19.5f, PodiumLayout.MinX, 0f, 0f, out float l, out _);
             CameraFraming.Project(pose, 9f / 19.5f, PodiumLayout.MaxX, 0f, 0f, out float r, out _);
             Assert.That(r - l, Is.GreaterThan(1.4f), "the podium should fill most of the screen width");
+        }
+
+        static readonly (float w, float h)[] Phones =
+        {
+            (1080, 1920), (1080, 2160), (1080, 2340), (1080, 2400), (1080, 2520), (720, 1600), (1440, 3200), (1170, 2532)
+        };
+
+        [Test]
+        public void HudCards_SitBetweenTheBoardAndTheScreenEdges_OnEveryPhoneShape()
+        {
+            foreach (var (w, h) in Phones)
+            {
+                HudLayout.CardBands(w, h, out float topMin, out float topMax, out float botMin, out float botMax);
+                float canvas = HudLayout.CanvasHeight(w, h);
+                string id = $"{w}x{h}";
+                Assert.That(topMax, Is.LessThanOrEqualTo(1f - HudLayout.TopBar / canvas), id + ": top cards must clear the pause/banner/emote bar");
+                Assert.That(botMin, Is.GreaterThanOrEqualTo(HudLayout.BottomMargin / canvas), id + ": bottom cards must stay on screen");
+                Assert.That(topMin, Is.GreaterThan(botMax), id + ": the two rows must not overlap");
+                HudLayout.BoardEdges(w / h, out float boardTop, out float boardBottom);
+                Assert.That(topMin, Is.GreaterThan(boardTop), id + ": top cards start above the board");
+                Assert.That(botMax, Is.LessThan(boardBottom), id + ": bottom cards end below the board");
+            }
+        }
+
+        [Test]
+        public void CanvasHeight_MatchesTheScalerFormula()
+        {
+            Assert.AreEqual(1920f, HudLayout.CanvasHeight(1080, 1920), 0.5f);
+            Assert.AreEqual(2340f / (float)Math.Sqrt(2340f / 1920f), HudLayout.CanvasHeight(1080, 2340), 0.5f);
+            Assert.That(HudLayout.CanvasHeight(1080, 2400), Is.GreaterThan(HudLayout.CanvasHeight(1080, 1920)), "taller phones give more canvas height");
         }
 
         [Test]

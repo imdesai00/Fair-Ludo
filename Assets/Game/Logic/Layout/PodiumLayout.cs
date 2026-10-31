@@ -24,7 +24,7 @@ namespace Ludo.Logic
         public const float MaxX = 4.8f + BlockHalfWidth;
 
         /// <summary>Camera zoom (fraction of the board-fit distance) that frames the whole podium with a margin. Verified by a projection test.</summary>
-        public const float CameraZoom = 0.66f;
+        public const float CameraZoom = 0.69f;
 
         /// <summary>A low camera angle so the different block heights actually read as a podium.</summary>
         public const float CameraPitch = 28f;

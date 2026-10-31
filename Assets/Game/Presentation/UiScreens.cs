@@ -1,15 +1,16 @@
 using System;
 using System.Collections.Generic;
 using Ludo.Logic;
+using Ludo.Logic.Data;
 using Ludo.Logic.Geometry;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Ludo.Presentation
 {
-    public enum ScreenId { MainMenu, Setup, Settings, Stats, Fairness, Pause, Report }
+    public enum ScreenId { MainMenu, Setup, Settings, Stats, Fairness, Pause, Report, Profile, History }
 
-    public enum SettingKind { Music, Sfx, Haptics, ReduceMotion, Theme, Rules, Graphics, PerfOverlay, CameraFocus }
+    public enum SettingKind { Music, Sfx, Haptics, ReduceMotion, Theme, Rules, Graphics, PerfOverlay, CameraFocus, Profile }
 
     /// <summary>What the screens read and edit. The app persists it and applies the side effects.</summary>
     public sealed class UiContext
@@ -40,7 +41,9 @@ namespace Ludo.Presentation
 
     public sealed class MainMenuScreen : UiScreen
     {
-        Button resume;
+        Button resume, profileButton;
+        Image avatar;
+        Text profileName;
         readonly List<(RectTransform rt, float height, float gap, Func<bool> visible)> items = new List<(RectTransform, float, float, Func<bool>)>();
         public bool CanResume;
 
@@ -48,25 +51,55 @@ namespace Ludo.Presentation
         {
             var root = Kit.Rect("MainMenu", parent);
             Flow.StretchTo(root);
-            var bg = root.gameObject.AddComponent<Image>();
-            bg.color = UiTheme.Bg;
+            Kit.GradientBackground(root);
 
-            Item(root, Kit.Label(root, "[YOUR NAME]", 96, UiTheme.Accent, TextAnchor.MiddleCenter, FontStyle.Bold).rectTransform, 140, 0, () => true);
-            Item(root, Kit.Label(root, "Provably fair Ludo", 44, UiTheme.Text).rectTransform, 70, 0, () => true);
-            Item(root, Kit.Label(root, "Offline. No ads. No accounts. One shared dice.", 30, UiTheme.TextDim).rectTransform, 60, 70, () => true);
+            // profile pill, top-left: avatar + name; tap to edit
+            profileButton = Kit.Button(root, "", UiTheme.Panel, () => Hud.Open(ScreenId.Profile), 34);
+            var prt = profileButton.GetComponent<RectTransform>();
+            prt.anchorMin = prt.anchorMax = new Vector2(0f, 1f);
+            prt.pivot = new Vector2(0f, 1f);
+            prt.offsetMin = new Vector2(30f, -170f); prt.offsetMax = new Vector2(560f, -40f);
+            profileButton.GetComponentInChildren<Text>().gameObject.SetActive(false);
+            var av = Kit.Rect("Avatar", prt);
+            av.anchorMin = av.anchorMax = new Vector2(0f, 0.5f); av.pivot = new Vector2(0f, 0.5f);
+            av.sizeDelta = new Vector2(96f, 96f); av.anchoredPosition = new Vector2(18f, 0f);
+            var disc = av.gameObject.AddComponent<Image>(); disc.sprite = Kit.Disc; disc.color = Color.white; disc.raycastTarget = false;
+            avatar = Kit.Icon(av, 0, 64f);
+            avatar.rectTransform.anchorMin = avatar.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            avatar.rectTransform.anchoredPosition = Vector2.zero;
+            profileName = Kit.Label(prt, "", 40, UiTheme.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
+            profileName.rectTransform.offsetMin = new Vector2(130f, 0f); profileName.rectTransform.offsetMax = new Vector2(-70f, 0f);
+            var edit = Kit.Label(prt, "edit", 28, UiTheme.TextDim, TextAnchor.MiddleRight);
+            edit.rectTransform.offsetMin = new Vector2(0f, 0f); edit.rectTransform.offsetMax = new Vector2(-24f, 0f);
+
+            // logo: the four seat shapes in their colours, then the title
+            var logo = Kit.Rect("Logo", root);
+            for (int s = 0; s < Board.SeatCount; s++)
+            {
+                var part = Flow.Part(logo, s, Board.SeatCount, 10f);
+                var icon = Kit.Icon(part, s, 110f);
+                icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                icon.rectTransform.anchoredPosition = Vector2.zero;
+                var sh = icon.gameObject.AddComponent<Shadow>(); sh.effectColor = new Color(0, 0, 0, 0.35f); sh.effectDistance = new Vector2(0f, -7f);
+            }
+            Item(root, logo, 130, 10, () => true);
+            Item(root, Kit.Label(root, GameInfo.Title.ToUpperInvariant(), 118, UiTheme.Text, TextAnchor.MiddleCenter, FontStyle.Bold).rectTransform, 150, 0, () => true);
+            Item(root, Kit.Label(root, GameInfo.Tagline, 40, UiTheme.TextDim).rectTransform, 56, 14, () => true);
+            Item(root, Kit.Label(root, "Offline. No ads. No accounts.", 28, UiTheme.TextDim).rectTransform, 44, 50, () => true);
 
             Item(root, Kit.Label(root, "Graphics fallback active: toon shader failed to compile (see Console).", 28, UiTheme.Bad).rectTransform, 50, 10, () => ToonMaterials.UsingFallback);
 
-            resume = Kit.Button(root, "Resume match", UiTheme.Good, () => Hud.RequestResume(), 50);
-            Item(root, resume.GetComponent<RectTransform>(), 150, 28, () => CanResume);
-            Item(root, Kit.Button(root, "Play vs Bots", UiTheme.Accent, () => Hud.OpenSetup(SetupMode.VsBots), 54, UiTheme.AccentDark).GetComponent<RectTransform>(), 160, 28, () => true);
-            Item(root, Kit.Button(root, "Pass & Play", UiTheme.Accent, () => Hud.OpenSetup(SetupMode.PassAndPlay), 54, UiTheme.AccentDark).GetComponent<RectTransform>(), 160, 50, () => true);
+            resume = Kit.Button(root, "Resume match", UiTheme.Blue, () => Hud.RequestResume(), 56);
+            Item(root, resume.GetComponent<RectTransform>(), 160, 30, () => CanResume);
+            Item(root, Kit.Button(root, "Play vs Bots", UiTheme.Good, () => Hud.OpenSetup(SetupMode.VsBots), 62).GetComponent<RectTransform>(), 190, 30, () => true);
+            Item(root, Kit.Button(root, "Pass & Play", UiTheme.Orange, () => Hud.OpenSetup(SetupMode.PassAndPlay), 62).GetComponent<RectTransform>(), 190, 46, () => true);
 
             var row = Kit.Rect("Row", root);
-            Kit.Button(Flow.Part(row, 0, 2), "Stats", UiTheme.PanelHi, () => Hud.Open(ScreenId.Stats), 44).GetComponent<RectTransform>().StretchFill();
-            Kit.Button(Flow.Part(row, 1, 2), "Dice fairness", UiTheme.PanelHi, () => Hud.Open(ScreenId.Fairness), 44).GetComponent<RectTransform>().StretchFill();
-            Item(root, row, 130, 24, () => true);
-            Item(root, Kit.Button(root, "Settings", UiTheme.PanelHi, () => Hud.Open(ScreenId.Settings), 44).GetComponent<RectTransform>(), 130, 0, () => true);
+            Kit.Button(Flow.Part(row, 0, 3), "Stats", UiTheme.PanelHi, () => Hud.Open(ScreenId.Stats), 38).GetComponent<RectTransform>().StretchFill();
+            Kit.Button(Flow.Part(row, 1, 3), "History", UiTheme.PanelHi, () => Hud.Open(ScreenId.History), 38).GetComponent<RectTransform>().StretchFill();
+            Kit.Button(Flow.Part(row, 2, 3), "Fair dice", UiTheme.PanelHi, () => Hud.Open(ScreenId.Fairness), 38).GetComponent<RectTransform>().StretchFill();
+            Item(root, row, 130, 28, () => true);
+            Item(root, Kit.Button(root, "Settings", UiTheme.PanelHi, () => Hud.Open(ScreenId.Settings), 42).GetComponent<RectTransform>(), 120, 0, () => true);
             return root;
         }
 
@@ -74,12 +107,146 @@ namespace Ludo.Presentation
 
         public override void OnShow()
         {
-            var flow = new Flow(Root, -260f, 60f);
+            var profile = Ctx.Save.Profile;
+            profileName.text = profile.Name;
+            avatar.sprite = Kit.Shapes[profile.Avatar];
+            avatar.color = GameStyle.SeatColors[profile.Avatar];
+
+            var flow = new Flow(Root, -190f, 60f);
             foreach (var it in items)
             {
                 bool show = it.visible();
                 it.rt.gameObject.SetActive(show);
                 if (show) flow.Add(it.rt, it.height, it.gap);
+            }
+        }
+    }
+
+    // ====================================================================== profile (local, no account)
+
+    public sealed class ProfileScreen : UiScreen
+    {
+        Text nameLabel, hint;
+        Image avatarIcon;
+
+        protected override RectTransform BuildRoot(Transform parent)
+        {
+            var root = Kit.ScreenRoot(parent, "Profile", "Your profile", () => Hud.Back(), out Flow flow);
+            flow.Skip(30);
+
+            var stage = Kit.Rect("Stage", root);
+            flow.Add(stage, 300, 30);
+            var disc = Kit.Rect("Disc", stage);
+            disc.anchorMin = disc.anchorMax = new Vector2(0.5f, 0.5f);
+            disc.sizeDelta = new Vector2(270f, 270f);
+            var d = disc.gameObject.AddComponent<Image>(); d.sprite = Kit.Disc; d.color = Color.white; d.raycastTarget = false;
+            var ds = disc.gameObject.AddComponent<Shadow>(); ds.effectColor = new Color(0, 0, 0, 0.35f); ds.effectDistance = new Vector2(0f, -10f);
+            avatarIcon = Kit.Icon(disc, 0, 180f);
+            avatarIcon.rectTransform.anchorMin = avatarIcon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            avatarIcon.rectTransform.anchoredPosition = Vector2.zero;
+
+            Stepper(root, flow, "Avatar", out _, d1 => { Ctx.Save.Profile.StepAvatar(d1); Changed(); });
+            Stepper(root, flow, "Name", out nameLabel, d1 => { Ctx.Save.Profile.StepName(d1); Changed(); });
+
+            hint = Kit.Label(root, "Your name and avatar are saved only on this phone. There are no accounts and no servers.", 30, UiTheme.TextDim);
+            flow.Add(hint.rectTransform, 100, 30);
+            flow.Add(Kit.Button(root, "Done", UiTheme.Good, () => Hud.Back(), 52).GetComponent<RectTransform>(), 150, 0);
+            return root;
+        }
+
+        void Stepper(RectTransform root, Flow flow, string caption, out Text value, Action<int> step)
+        {
+            var card = Kit.Box(root, caption + "Card", UiTheme.Panel).rectTransform;
+            flow.Add(card, 170, 24);
+            var cap = Kit.Label(card, caption, 28, UiTheme.TextDim, TextAnchor.UpperCenter);
+            cap.rectTransform.offsetMin = new Vector2(0f, 0f); cap.rectTransform.offsetMax = new Vector2(0f, -10f);
+
+            var left = Kit.Button(card, "<", UiTheme.PanelHi, () => step(-1), 60);
+            var lr = left.GetComponent<RectTransform>();
+            lr.anchorMin = new Vector2(0f, 0f); lr.anchorMax = new Vector2(0.22f, 0.78f); lr.offsetMin = new Vector2(16f, 14f); lr.offsetMax = new Vector2(0f, 0f);
+            var right = Kit.Button(card, ">", UiTheme.PanelHi, () => step(1), 60);
+            var rr = right.GetComponent<RectTransform>();
+            rr.anchorMin = new Vector2(0.78f, 0f); rr.anchorMax = new Vector2(1f, 0.78f); rr.offsetMin = new Vector2(0f, 14f); rr.offsetMax = new Vector2(-16f, 0f);
+
+            value = Kit.Label(card, "", 56, UiTheme.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
+            value.rectTransform.anchorMin = new Vector2(0.22f, 0f); value.rectTransform.anchorMax = new Vector2(0.78f, 0.78f);
+            value.rectTransform.offsetMin = value.rectTransform.offsetMax = Vector2.zero;
+        }
+
+        void Changed()
+        {
+            Ctx.Save.Profile.Normalize();
+            Hud.Changed(SettingKind.Profile);
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            var p = Ctx.Save.Profile;
+            nameLabel.text = p.Name;
+            avatarIcon.sprite = Kit.Shapes[p.Avatar];
+            avatarIcon.color = GameStyle.SeatColors[p.Avatar];
+        }
+
+        public override void OnShow() => Refresh();
+    }
+
+    // ====================================================================== match history (local)
+
+    public sealed class HistoryScreen : UiScreen
+    {
+        const int Rows = 8;
+        readonly Image[] icons = new Image[Rows];
+        readonly Text[] titles = new Text[Rows], details = new Text[Rows];
+        readonly RectTransform[] rows = new RectTransform[Rows];
+        Text empty;
+
+        protected override RectTransform BuildRoot(Transform parent)
+        {
+            var root = Kit.ScreenRoot(parent, "History", "Match history", () => Hud.Back(), out Flow flow);
+            empty = Kit.Label(root, "No matches yet.\nFinish a game and it will show up here.", 40, UiTheme.TextDim);
+            flow.Add(empty.rectTransform, 220, 10);
+
+            for (int i = 0; i < Rows; i++)
+            {
+                var card = Kit.Box(root, "Row" + i, UiTheme.Panel).rectTransform;
+                flow.Add(card, 150, 16);
+                rows[i] = card;
+
+                var icon = Kit.Icon(card, 0, 84f);
+                icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = new Vector2(0f, 0.5f);
+                icon.rectTransform.pivot = new Vector2(0f, 0.5f);
+                icon.rectTransform.anchoredPosition = new Vector2(26f, 0f);
+                icons[i] = icon;
+
+                var t = Kit.Label(card, "", 38, UiTheme.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
+                t.rectTransform.anchorMin = new Vector2(0f, 0.5f);
+                t.rectTransform.offsetMin = new Vector2(140f, 0f); t.rectTransform.offsetMax = new Vector2(-20f, -8f);
+                titles[i] = t;
+                var d = Kit.Label(card, "", 28, UiTheme.TextDim, TextAnchor.UpperLeft);
+                d.rectTransform.anchorMax = new Vector2(1f, 0.5f);
+                d.rectTransform.offsetMin = new Vector2(140f, 8f); d.rectTransform.offsetMax = new Vector2(-20f, 0f);
+                details[i] = d;
+            }
+            return root;
+        }
+
+        public override void OnShow()
+        {
+            var entries = Ctx.Save.History.Entries;
+            long now = DateTime.UtcNow.Ticks;
+            empty.gameObject.SetActive(entries.Count == 0);
+            for (int i = 0; i < Rows; i++)
+            {
+                bool has = i < entries.Count;
+                rows[i].gameObject.SetActive(has);
+                if (!has) continue;
+                var r = entries[i];
+                int winner = Mathf.Max(0, r.WinnerSeat);
+                icons[i].sprite = Kit.Shapes[winner];
+                icons[i].color = GameStyle.SeatColors[winner];
+                titles[i].text = MatchHistory.ModeName(r);
+                details[i].text = MatchHistory.Detail(r, Ctx.Save.Profile.Name, now);
             }
         }
     }

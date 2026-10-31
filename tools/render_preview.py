@@ -16,12 +16,12 @@ import math
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 GAMMA = 2.2
 SS = 2                          # supersampling factor
 HEIGHT = 1170                   # output height (a 9:19.5 phone)
-INTENSITY = 1.05                # the sun's intensity in GameApp
+INTENSITY = 0.85                # the sun's intensity in GameApp
 RIM = {"board": 0.10, "token": 0.35, "dice": 0.40, "crown": 0.50, "podium": 0.20, "turnframe": 0.0}
 
 
@@ -147,7 +147,7 @@ def render(scene, meshes):
         t = np.clip((ndl - 0.02) / (0.14 - 0.02), 0, 1)
         band = (t * t * (3 - 2 * t))[..., None]
         shade_col = albedo * shade * amb_term
-        lit_col = albedo * (light + amb * 0.3)
+        lit_col = albedo * (light + amb * 0.2)
         out = shade_col + (lit_col - shade_col) * band
         out = out + (albedo - out) * glow
 
@@ -166,6 +166,84 @@ def render(scene, meshes):
     return im.resize((W // SS, H // SS), Image.LANCZOS)
 
 
+
+SEAT_RGB = [(213, 94, 0), (0, 114, 178), (240, 228, 66), (0, 158, 115)]
+
+
+def _font(size):
+    for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(path, max(8, int(size)))
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def draw_hud_mock(im, hud):
+    """APPROXIMATE mock of the in-match HUD, positioned with the real computed layout (HudLayout) and drawn with the
+    same measurements HudUI uses. It is a preview aid, not a screenshot: fonts, shadows and exact insets differ."""
+    W, H = im.size
+    u = H / hud["canvas"]                      # pixels per canvas unit
+    d = ImageDraw.Draw(im, "RGBA")
+    ACCENT = (255, 176, 32)
+
+    def rr(box, fill, radius=22, outline=None, width=0):
+        d.rounded_rectangle(box, radius=int(radius * u), fill=fill, outline=outline, width=width)
+
+    # top bar
+    rr((24 * u, 24 * u, 214 * u, 130 * u), (74, 62, 172, 255))
+    d.text((119 * u, 77 * u), "Pause", fill="white", font=_font(34 * u), anchor="mm")
+    rr((W - 214 * u, 24 * u, W - 24 * u, 130 * u), (166, 92, 230, 255))
+    d.text((W - 119 * u, 77 * u), "Emote", fill="white", font=_font(34 * u), anchor="mm")
+    d.text((W / 2, 77 * u), hud["banner"], fill="white", font=_font(40 * u), anchor="mm")
+
+    for seat, card in enumerate(hud["cards"]):
+        if not card["on"]:
+            continue
+        top = seat >= 2
+        left = seat in (0, 3)
+        x0, x1 = (0.02, 0.49) if left else (0.51, 0.98)
+        lo, hi = (hud["topMin"], hud["topMax"]) if top else (hud["botMin"], hud["botMax"])
+        box = (x0 * W, (1 - hi) * H, x1 * W, (1 - lo) * H)
+        base = tuple(int(c * 0.82) for c in SEAT_RGB[seat])
+        if hud["active"] == seat:
+            rr((box[0] - 8 * u, box[1] - 8 * u, box[2] + 8 * u, box[3] + 8 * u), ACCENT + (255,), 26)
+        rr((box[0], box[1] + 8 * u, box[2], box[3] + 8 * u), (0, 0, 0, 90), 26)       # drop shadow
+        rr(box, base + (255,), 26)
+        bx, by, bh = box[0], box[1], box[3] - box[1]
+        # avatar: white disc carrying the seat's shape
+        cx, cy, r = bx + (16 + 56) * u, by + bh / 2 - 8 * u, 56 * u
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill="white")
+        c, sr = SEAT_RGB[seat], 34 * u
+        if seat == 0: d.ellipse((cx - sr, cy - sr, cx + sr, cy + sr), fill=c)
+        elif seat == 1: d.rounded_rectangle((cx - sr * .9, cy - sr * .9, cx + sr * .9, cy + sr * .9), radius=int(6 * u), fill=c)
+        elif seat == 2: d.polygon([(cx, cy - sr), (cx + sr, cy + sr * .8), (cx - sr, cy + sr * .8)], fill=c)
+        else: d.polygon([(cx, cy - sr * 1.1), (cx + sr * 1.1, cy), (cx, cy + sr * 1.1), (cx - sr * 1.1, cy)], fill=c)
+        d.text((bx + 142 * u, by + bh * 0.30), card["name"], fill="white", font=_font(36 * u), anchor="lm")
+        d.text((bx + 142 * u, by + bh * 0.55), card["sub"], fill=(255, 255, 255, 210), font=_font(26 * u), anchor="lm")
+        for i in range(4):
+            px = bx + (146 + i * 36 + 13) * u
+            py = by + bh - (18 + 13) * u
+            filled = i < card["home"]
+            d.ellipse((px - 13 * u, py - 13 * u, px + 13 * u, py + 13 * u), fill=(255, 255, 255, 255 if filled else 70))
+        # dice button
+        dx1, dy = box[2] - 16 * u, by + bh / 2 - 4 * u
+        db = (dx1 - 140 * u, dy - 70 * u, dx1, dy + 70 * u)
+        rr(db, (255, 255, 255, 255), 28)
+        v = card["dice"]
+        if v == 0:
+            mx, my = (db[0] + db[2]) / 2, (db[1] + db[3]) / 2
+            d.ellipse((mx - 30 * u, my - 30 * u, mx + 30 * u, my + 30 * u), outline=ACCENT + (255,), width=max(2, int(5 * u)))
+        else:
+            layouts = {1: [(.5, .5)], 2: [(.28, .72), (.72, .28)], 3: [(.27, .73), (.5, .5), (.73, .27)], 4: [(.28, .72), (.72, .72), (.28, .28), (.72, .28)],
+                       5: [(.27, .73), (.73, .73), (.5, .5), (.27, .27), (.73, .27)], 6: [(.28, .74), (.72, .74), (.28, .5), (.72, .5), (.28, .26), (.72, .26)]}
+            for fx, fy in layouts[v]:
+                px, py = db[0] + fx * (db[2] - db[0]), db[1] + (1 - fy) * (db[3] - db[1])
+                d.ellipse((px - 12 * u, py - 12 * u, px + 12 * u, py + 12 * u), fill=(40, 36, 64, 255))
+    d.text((W / 2, H - 14), "APPROXIMATE HUD MOCK over the real 3D render", fill=(255, 255, 255, 150), font=_font(18), anchor="mm")
+    return im
+
+
 def main(argv):
     if len(argv) != 3:
         print(__doc__)
@@ -174,9 +252,12 @@ def main(argv):
     out_dir = argv[2]
     names = list(data["scenes"].keys())
     for name in names:
-        im = render(data["scenes"][name], data["meshes"])
+        scene = data["scenes"][name]
+        im = render(scene, data["meshes"])
         path = f"{out_dir}/{name}.png"
         im.save(path)
+        if "hud" in scene:
+            draw_hud_mock(im.convert("RGBA"), scene["hud"]).convert("RGB").save(f"{out_dir}/{name}_hud.png")
         print("wrote", path, im.size, "-", data["scenes"][name]["note"])
     return 0
 

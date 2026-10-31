@@ -11,8 +11,8 @@ namespace Ludo.Presentation
     {
         public readonly TokenView[] Tokens = new TokenView[Board.SeatCount * Board.TokensPerSeat];
 
-        MeshFilter boardFilter;
-        Material boardMat, tokenMat, haloMat;
+        MeshFilter boardFilter, groundFilter;
+        Material boardMat, tokenMat, haloMat, groundMat;
         readonly Mesh[] tokenMeshes = new Mesh[Board.SeatCount];
         Mesh haloMesh;
         bool[] active = { true, true, true, true };
@@ -38,7 +38,16 @@ namespace Ludo.Presentation
                 boardMat = ToonMaterials.Create("Board", MeshConvert.ToColor(t0.Shade), t0.Glow, 0.10f);
                 tokenMat = ToonMaterials.Create("Tokens", MeshConvert.ToColor(t0.Shade), 0f, 0.35f);
                 haloMat = ToonMaterials.Create("Halo", Color.white, 1f, 0f);
+                groundMat = ToonMaterials.Create("Ground", Color.white, 0.55f, 0f);
             }
+
+            var groundGo = new GameObject("Ground");
+            groundGo.transform.SetParent(transform, false);
+            groundFilter = groundGo.AddComponent<MeshFilter>();
+            var gr = groundGo.AddComponent<MeshRenderer>();
+            gr.sharedMaterial = groundMat;
+            gr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            gr.receiveShadows = true;
 
             var boardGo = new GameObject("BoardMesh");
             boardGo.transform.SetParent(transform, false);
@@ -69,9 +78,13 @@ namespace Ludo.Presentation
             if (boardFilter.sharedMesh != null) Destroy(boardFilter.sharedMesh);
             boardFilter.sharedMesh = MeshConvert.ToUnity(SolidMeshes.BuildBoard(theme, active), "Board " + theme.Name);
 
+            if (groundFilter.sharedMesh != null) Destroy(groundFilter.sharedMesh);
+            groundFilter.sharedMesh = MeshConvert.ToUnity(SolidMeshes.BuildGround(theme), "Ground " + theme.Name);
+
             var shade = MeshConvert.ToColor(theme.Shade);
             ToonMaterials.Update(boardMat, shade, theme.Glow, 0.10f);
             ToonMaterials.Update(tokenMat, shade, theme.Glow * 0.4f, 0.35f);
+            ToonMaterials.Update(groundMat, shade, Mathf.Max(0.55f, theme.Glow), 0f);
         }
 
         public TokenView Get(int seat, int token) => Tokens[Board.TokenSlot(seat, token)];
@@ -85,7 +98,7 @@ namespace Ludo.Presentation
                 if (tv == null) continue;
                 var pos = TargetPosition(tv.Seat, tv.Token, tv.VisualProgress);
                 tv.SetRest(pos);
-                tv.SetScale(1f);
+                tv.SetScale(SolidMeshes.PawnScale);
 
                 bool shareable = tv.VisualProgress >= 0 && tv.VisualProgress < Board.Home;
                 if (!shareable) continue;
@@ -102,7 +115,7 @@ namespace Ludo.Presentation
                 {
                     float angle = Mathf.PI * 2f * i / list.Count + Mathf.PI * 0.25f;
                     list[i].SetRest(list[i].transform.position + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * radius);
-                    list[i].SetScale(list.Count == 2 ? 0.8f : 0.68f);
+                    list[i].SetScale(SolidMeshes.PawnScale * (list.Count == 2 ? 0.8f : 0.68f));
                 }
             }
         }

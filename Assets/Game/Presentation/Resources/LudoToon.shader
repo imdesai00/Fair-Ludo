@@ -78,7 +78,7 @@ Shader "Ludo/Toon"
                 half3 albedo = IN.color.rgb * _BaseColor.rgb;
                 half3 amb = SampleSH(n);
                 half3 shadeCol = albedo * _ShadeColor.rgb * saturate(amb * 1.2h + 0.25h);
-                half3 litCol = albedo * (mainLight.color + amb * 0.3h);
+                half3 litCol = albedo * (mainLight.color + amb * 0.2h);
 
                 half3 col = lerp(shadeCol, litCol, band);
                 col = lerp(col, albedo, _Glow);
