@@ -380,7 +380,7 @@ namespace Ludo.Logic.Tests
 
         // ------------------------------------------------------------------ camera
 
-        static readonly float[] Aspects = { 9f / 16f, 9f / 18f, 9f / 19.5f, 9f / 21f };
+        static readonly float[] Aspects = { 9f / 16f, 9f / 18f, 9f / 19.5f, 9f / 21f, 10f / 16f, 3f / 4f, 4f / 5f };   // phones, then tablets in portrait
         static readonly float[] CellCorners = { -0.5f, 14.5f };
 
         static float WorstNdcX(CameraPose pose, float aspect)
@@ -403,7 +403,7 @@ namespace Ludo.Logic.Tests
             {
                 float worst = WorstNdcX(CameraFraming.ForSeat(aspect, 0, CameraFraming.FocusStyle.None), aspect);
                 Assert.That(worst, Is.LessThanOrEqualTo(0.97f), "aspect " + aspect + ": near corners must not touch the screen edge");
-                Assert.That(worst, Is.GreaterThan(0.90f), "aspect " + aspect + ": and the board should still fill the width");
+                Assert.That(worst, Is.GreaterThan(aspect < 0.6f ? 0.90f : 0.70f), "aspect " + aspect + ": and the board should still use most of the width (tablets are height-limited by the HUD cards)");
             }
         }
 
@@ -493,11 +493,13 @@ namespace Ludo.Logic.Tests
 
         static readonly (float w, float h)[] Phones =
         {
-            (1080, 1920), (1080, 2160), (1080, 2340), (1080, 2400), (1080, 2520), (720, 1600), (1440, 3200), (1170, 2532)
+            (1080, 1920), (1080, 2160), (1080, 2340), (1080, 2400), (1080, 2520), (720, 1600), (1440, 3200), (1170, 2532),
+            // tablets held in portrait: 10:16, 3:4 (iPad-style) and 4:5-ish
+            (1200, 1920), (1600, 2560), (1536, 2048), (1640, 2360), (1200, 1500)
         };
 
         [Test]
-        public void HudCards_SitBetweenTheBoardAndTheScreenEdges_OnEveryPhoneShape()
+        public void HudCards_SitBetweenTheBoardAndTheScreenEdges_OnEveryPhoneAndTabletShape()
         {
             foreach (var (w, h) in Phones)
             {
@@ -510,6 +512,30 @@ namespace Ludo.Logic.Tests
                 HudLayout.BoardEdges(w / h, out float boardTop, out float boardBottom);
                 Assert.That(topMin, Is.GreaterThan(boardTop), id + ": top cards start above the board");
                 Assert.That(botMax, Is.LessThan(boardBottom), id + ": bottom cards end below the board");
+            }
+        }
+
+        [Test]
+        public void BoardNeverTakesMoreHeightThanTheHudAllows_OnAnyScreenShape()
+        {
+            foreach (var (w, h) in Phones)
+            {
+                float aspect = w / h;
+                float extent = CameraFraming.BoardScreenExtent(aspect, CameraFraming.FitDistance(aspect));
+                Assert.That(extent, Is.LessThanOrEqualTo(HudLayout.MaxBoardFraction(aspect) + 1e-3f), $"{w}x{h}");
+                Assert.That(CameraFraming.BoardScreenExtent(aspect, CameraFraming.FitDistance(aspect)), Is.GreaterThan(0.2f), "and it should not be tiny either");
+            }
+        }
+
+        [Test]
+        public void Tablets_StillSeeTheWholeBoardWidth()
+        {
+            foreach (float aspect in new[] { 1200f / 1920f, 1536f / 2048f, 1200f / 1500f })
+            {
+                float worst = WorstNdcX(CameraFraming.ForSeat(aspect, 0, CameraFraming.FocusStyle.None), aspect);
+                Assert.That(worst, Is.LessThanOrEqualTo(0.97f), "aspect " + aspect);
+                foreach (int seat in new[] { 0, 1, 2, 3 })
+                    Assert.That(WorstNdcX(CameraFraming.ForSeat(aspect, seat, CameraFraming.FocusStyle.Gentle), aspect), Is.LessThanOrEqualTo(0.995f));
             }
         }
 

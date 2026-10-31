@@ -51,7 +51,27 @@ namespace Ludo.Logic.Geometry
                 if (worst < 1e-4f) break;
                 d *= worst / TargetNdc;
             }
+
+            // Squarer screens (tablets) have less spare height: back off until the board leaves room for the HUD cards.
+            float maxFraction = HudLayout.MaxBoardFraction(aspect);
+            for (int i = 0; i < 8; i++)
+            {
+                float extent = BoardScreenExtent(aspect, d);
+                if (extent <= maxFraction) break;
+                d *= extent / maxFraction;
+            }
             return d;
+        }
+
+        /// <summary>Share of the screen height covered by the board frame when viewed from <paramref name="distance"/> (overview camera).</summary>
+        public static float BoardScreenExtent(float aspect, float distance)
+        {
+            var pose = PoseAt(7f, 7f, distance);
+            float hi = -9f, lo = 9f;
+            foreach (float x in new[] { -0.9f, 14.9f })
+                foreach (float z in new[] { -0.9f, 14.9f })
+                    if (Project(pose, aspect, x, 0f, z, out _, out float ny)) { hi = Math.Max(hi, ny); lo = Math.Min(lo, ny); }
+            return (hi - lo) * 0.5f;
         }
 
         /// <param name="zoom">1 = the whole board just fits the width; below 1 moves closer (and clips the edges).</param>

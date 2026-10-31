@@ -25,6 +25,18 @@ namespace Ludo.Logic
             return screenHeight / scale;
         }
 
+        /// <summary>
+        /// The largest share of the screen height the board may occupy so that the player cards and the top bar still fit.
+        /// The camera keeps the board roughly centred, so the worse of the two sides decides.
+        /// </summary>
+        public static float MaxBoardFraction(float aspect)
+        {
+            float canvas = (float)Math.Sqrt(ReferenceWidth * ReferenceHeight / Math.Max(aspect, 0.1f));   // canvas height depends only on the aspect
+            float topNeed = TopBar + CardHeight + CardGap;
+            float bottomNeed = CardHeight + CardGap + BottomMargin;
+            return Math.Max(0.30f, 1f - 2f * Math.Max(topNeed, bottomNeed) / canvas);
+        }
+
         /// <summary>The board frame's top and bottom edges as fractions of the screen height (0 = bottom, 1 = top), overview camera.</summary>
         public static void BoardEdges(float aspect, out float top, out float bottom)
         {
