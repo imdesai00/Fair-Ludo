@@ -103,9 +103,10 @@ namespace Ludo.Logic.Tests
         }
 
         // Layout numbers for the approximate HUD mock (the real card positions, from HudLayout).
-        static string HudJson(LudoGame game, MatchSetup setup, int activeSeat, string profile)
+        static string HudJson(LudoGame game, MatchSetup setup, int activeSeat, string profile) => HudJsonFor(1080, 2340, game, setup, activeSeat, profile);
+
+        static string HudJsonFor(float w, float h, LudoGame game, MatchSetup setup, int activeSeat, string profile)
         {
-            const float w = 1080, h = 2340;
             HudLayout.CardBands(w, h, out float tMin, out float tMax, out float bMin, out float bMax);
             var sb = new StringBuilder();
             sb.Append("{\"canvas\":").Append(F(HudLayout.CanvasHeight(w, h))).Append(",\"cardH\":").Append(F(HudLayout.CardHeight))
@@ -183,6 +184,10 @@ namespace Ludo.Logic.Tests
             var l4 = new List<Inst> { new Inst { Mesh = "ground0" }, new Inst { Mesh = "board_2p" } };
             Pawns(l4, two);
             scenes.Add(Scene("two_player", th0, CameraFraming.ForSeat((float)aspect, 0, CameraFraming.FocusStyle.None), aspect, l4, "2-player game: seats 0 and 2 active, 1 and 3 dimmed"));
+
+            // 4b. the same mid-game on a 3:4 tablet (1536 x 2048)
+            const double tabAspect = 1536.0 / 2048.0;
+            scenes.Add(Scene("tablet_3x4", th0, CameraFraming.ForSeat((float)tabAspect, 1, CameraFraming.FocusStyle.Gentle), tabAspect, l2, "Same mid-game on a 3:4 tablet", HudJsonFor(1536, 2048, mid, vsSetup, 1, "Ace")));
 
             // 5. podium
             var l5 = new List<Inst> { new Inst { Mesh = "ground0" }, new Inst { Mesh = "podium" } };
