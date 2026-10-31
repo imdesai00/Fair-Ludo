@@ -1,8 +1,10 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using Ludo.Logic;
 using Ludo.Logic.Audio;
 using Ludo.Logic.Bots;
+using Ludo.Logic.Data;
 using UnityEngine;
 
 namespace Ludo.Presentation
@@ -34,6 +36,8 @@ namespace Ludo.Presentation
         int chosenToken = -1;
 
         LudoGame Game => session.Game;
+
+        string NameOf(int seat) => PlayerNames.For(save.MatchSetup, seat, save.Profile.Name);
 
         public void Begin(GameSession newSession, DiceStats diceStats, SaveData saveData, BoardView boardView, DiceView diceView, CameraRig cameraRig, HudUI gui,
                           AudioManager audioManager, EmoteSystem emoteSystem, CelebrationDirector celebrations, Fx effects, TurnIndicator turnIndicator, bool benchmarkMode = false)
@@ -94,7 +98,14 @@ namespace Ludo.Presentation
         }
 
         // Stats are counted in the same step as the save (EventsProduced fires right before StateChanged).
-        void OnEvents(List<GameEvent> events) { if (!benchmark) save.Stats.Record(events); }
+        void OnEvents(List<GameEvent> events)
+        {
+            if (benchmark) return;
+            save.Stats.Record(events);
+            foreach (var e in events)
+                if (e.Kind == GameEventKind.GameOver)
+                    save.History.Add(MatchHistory.Record(Game, save.MatchSetup, DateTime.UtcNow.Ticks));
+        }
 
         // Runs BEFORE any animation: the drawn roll is on disk before the dice "lands".
         void OnStateChanged(GameSession s)
@@ -141,7 +152,7 @@ namespace Ludo.Presentation
                 rig.FocusSeat(seat);
                 turn.Show(seat);
                 ui.UpdatePlayers(Game);
-                ui.SetStatus($"{GameStyle.SeatNames[seat]}'s turn" + (isBot[seat] ? " (bot)" : ""));
+                ui.SetStatus($"{NameOf(seat)}'s turn" + (isBot[seat] ? " (bot)" : ""));
 
                 if (Game.Phase == GamePhase.AwaitingRoll)
                 {
@@ -170,7 +181,7 @@ namespace Ludo.Presentation
                     }
                     else
                     {
-                        ui.SetStatus($"{GameStyle.SeatNames[seat]}: rolled {Game.LastRoll}. Tap a glowing token.");
+                        ui.SetStatus($"{NameOf(seat)}: rolled {Game.LastRoll}. Tap a glowing token.");
                         chosenToken = -1;
                         SetHighlights(true);
                         awaitingMove = true;
@@ -219,16 +230,16 @@ namespace Ludo.Presentation
             {
                 case GameEventKind.Rolled:
                     // The value was drawn by DiceService before this runs; the tumble only decorates it.
-                    ui.SetDice(0);
+                    ui.SetDice(e.Seat, 0);
                     audio.Play(Sfx.DiceRoll);
                     Haptics.Play(HapticKind.Tick);
                     yield return dice.Roll(e.Seat, e.Value, SkipRequested);
-                    ui.SetDice(e.Value);
+                    ui.SetDice(e.Seat, e.Value);
                     yield return Wait(0.3f);
                     break;
 
                 case GameEventKind.NoLegalMove:
-                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]}: no legal move");
+                    ui.SetStatus($"{NameOf(e.Seat)}: no legal move");
                     yield return Wait(0.6f);
                     break;
 
@@ -262,7 +273,7 @@ namespace Ludo.Presentation
 
                 case GameEventKind.TokenCaptured:
                 {
-                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} captured {GameStyle.SeatNames[e.OtherSeat]}!");
+                    ui.SetStatus($"{NameOf(e.Seat)} captured {NameOf(e.OtherSeat)}!");
                     var attacker = board.Get(e.Seat, e.Token);
                     var victim = board.Get(e.OtherSeat, e.OtherToken);
                     victim.VisualProgress = Board.InBase;
@@ -271,12 +282,12 @@ namespace Ludo.Presentation
                 }
 
                 case GameEventKind.TokenReachedHome:
-                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} token is home!");
+                    ui.SetStatus($"{NameOf(e.Seat)} token is home!");
                     yield return director.TokenHome(board.Get(e.Seat, e.Token), e.Seat, SkipRequested);
                     break;
 
                 case GameEventKind.PlayerFinished:
-                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} finishes {Ordinal.Of(e.Value)}");
+                    ui.SetStatus($"{NameOf(e.Seat)} finishes {Ordinal.Of(e.Value)}");
                     // The last seat is placed by elimination and has nothing to celebrate.
                     if (Game.TokensHome(e.Seat) == Board.TokensPerSeat)
                         yield return director.SeatFinished(e.Seat, e.Value, isBot, active, SkipRequested);
@@ -285,7 +296,7 @@ namespace Ludo.Presentation
                     break;
 
                 case GameEventKind.ExtraRoll:
-                    ui.SetStatus($"{GameStyle.SeatNames[e.Seat]} rolls again");
+                    ui.SetStatus($"{NameOf(e.Seat)} rolls again");
                     yield return Wait(0.4f);
                     break;
             }

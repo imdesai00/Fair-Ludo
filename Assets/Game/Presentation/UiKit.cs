@@ -1,6 +1,7 @@
 using System;
 using Ludo.Logic;
 using Ludo.Logic.Art;
+using Ludo.Logic.Geometry;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -8,16 +9,24 @@ namespace Ludo.Presentation
 {
     public static class UiTheme
     {
-        public static readonly Color Bg = new Color32(14, 16, 26, 255);
-        public static readonly Color Panel = new Color32(30, 33, 50, 255);
-        public static readonly Color PanelHi = new Color32(48, 53, 78, 255);
-        public static readonly Color Accent = new Color32(255, 163, 31, 255);
-        public static readonly Color AccentDark = new Color32(36, 22, 0, 255);
-        public static readonly Color Good = new Color32(52, 190, 120, 255);
-        public static readonly Color Bad = new Color32(232, 84, 84, 255);
-        public static readonly Color Text = new Color32(244, 246, 255, 255);
-        public static readonly Color TextDim = new Color32(158, 166, 196, 255);
-        public static readonly Color Scrim = new Color(0.04f, 0.05f, 0.09f, 0.94f);
+        // Backgrounds: a violet-to-indigo gradient (see UiKit.Backdrop). Panels sit on it as translucent navy cards.
+        public static readonly Color BgTop = new Color32(92, 64, 214, 255);
+        public static readonly Color BgBottom = new Color32(30, 22, 98, 255);
+        public static readonly Color Bg = new Color32(30, 22, 98, 255);
+        public static readonly Color Panel = new Color32(44, 36, 128, 235);
+        public static readonly Color PanelHi = new Color32(74, 62, 172, 255);
+        public static readonly Color Accent = new Color32(255, 176, 32, 255);
+        public static readonly Color AccentDark = new Color32(70, 38, 0, 255);
+        public static readonly Color Good = new Color32(46, 204, 113, 255);
+        public static readonly Color Blue = new Color32(54, 140, 255, 255);
+        public static readonly Color Orange = new Color32(255, 140, 40, 255);
+        public static readonly Color Bad = new Color32(240, 84, 96, 255);
+        public static readonly Color Text = new Color32(255, 255, 255, 255);
+        public static readonly Color TextDim = new Color32(190, 184, 236, 255);
+        public static readonly Color Scrim = new Color(0.07f, 0.05f, 0.2f, 0.93f);
+        public static readonly Color Ink = new Color32(40, 36, 64, 255);
+
+        public static Color Darker(Color c, float amount) => new Color(c.r * (1f - amount), c.g * (1f - amount), c.b * (1f - amount), c.a);
     }
 
     /// <summary>Stacks controls top-down inside a parent, full width, with fixed heights. No layout groups, no surprises.</summary>
@@ -141,7 +150,8 @@ namespace Ludo.Presentation
     public sealed class UiKit
     {
         public readonly Font Font;
-        public readonly Sprite Rounded, Disc;
+        public readonly Sprite Rounded, Disc, Backdrop;
+        public readonly Sprite[] DiceFaces = new Sprite[7];
         public readonly Sprite[] Shapes = new Sprite[Board.SeatCount];
         public Action ClickSound;
 
@@ -152,6 +162,17 @@ namespace Ludo.Presentation
             Rounded = Make(UiArt.RoundedRect(size), size, UiArt.SliceBorder);
             Disc = Make(UiArt.Disc(size), size, 0);
             for (int s = 0; s < Board.SeatCount; s++) Shapes[s] = Make(UiArt.SeatShape(s, 64), 64, 0);
+            for (int v = 0; v <= 6; v++) DiceFaces[v] = Make(UiArt.DiceFace(v, 96), 96, 0);
+            Backdrop = MakeGradient(MeshConvert.ToColor(new Rgba(0.36f, 0.25f, 0.84f)), MeshConvert.ToColor(new Rgba(0.12f, 0.09f, 0.38f)));
+        }
+
+        static Sprite MakeGradient(Color top, Color bottom)
+        {
+            const int w = 4, h = 256;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            tex.LoadRawTextureData(UiArt.VerticalGradient(w, h, new Rgba(top.r, top.g, top.b), new Rgba(bottom.r, bottom.g, bottom.b)));
+            tex.Apply(false, true);
+            return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
         }
 
         static Sprite Make(byte[] rgba, int size, float border)
@@ -199,6 +220,12 @@ namespace Ludo.Presentation
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Truncate;
             Flow.StretchTo(rt);
+            if (style == FontStyle.Bold && size >= 36)
+            {
+                var o = rt.gameObject.AddComponent<Outline>();     // readable on any colour, and gives the text weight
+                o.effectColor = new Color(0f, 0f, 0f, 0.35f);
+                o.effectDistance = new Vector2(2f, -2f);
+            }
             return t;
         }
 
@@ -208,6 +235,9 @@ namespace Ludo.Presentation
             var b = img.gameObject.AddComponent<Button>();
             b.targetGraphic = img;
             b.onClick.AddListener(() => { PlayClick(); onClick?.Invoke(); });
+            var shadow = img.gameObject.AddComponent<Shadow>();   // the thick edge under the button: makes it look pressable
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.38f);
+            shadow.effectDistance = new Vector2(0f, -9f);
             var label = Label(img.transform, text, fontSize, textColor ?? UiTheme.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
             label.rectTransform.offsetMin = new Vector2(12f, 4f);
             label.rectTransform.offsetMax = new Vector2(-12f, -4f);
@@ -272,14 +302,24 @@ namespace Ludo.Presentation
             return slider;
         }
 
-        /// <summary>A standard full-screen opaque screen with a title bar and a Back button.</summary>
+        /// <summary>The violet gradient used behind every screen.</summary>
+        public Image GradientBackground(Transform parent)
+        {
+            var rt = Rect("Background", parent);
+            Flow.StretchTo(rt);
+            var img = rt.gameObject.AddComponent<Image>();
+            img.sprite = Backdrop;
+            img.color = Color.white;
+            img.raycastTarget = true;     // blocks taps from reaching the board underneath
+            return img;
+        }
+
+        /// <summary>A standard full-screen screen with a gradient background, a title bar and a Back button.</summary>
         public RectTransform ScreenRoot(Transform parent, string name, string title, Action onBack, out Flow flow)
         {
             var rt = Rect(name, parent);
             Flow.StretchTo(rt);
-            var bg = rt.gameObject.AddComponent<Image>();
-            bg.color = UiTheme.Bg;
-            bg.raycastTarget = true;
+            GradientBackground(rt);
 
             var bar = Rect("TitleBar", rt);
             bar.anchorMin = new Vector2(0f, 1f); bar.anchorMax = new Vector2(1f, 1f);

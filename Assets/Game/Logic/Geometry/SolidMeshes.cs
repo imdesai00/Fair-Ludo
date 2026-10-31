@@ -7,6 +7,9 @@ namespace Ludo.Logic.Geometry
     {
         public const float CellTop = 0.12f;
         public const float TokenRestY = 0.12f;
+
+        /// <summary>Pawns are drawn this much bigger than their 1-cell footprint suggests: they must read at a glance on a phone.</summary>
+        public const float PawnScale = 1.18f;
         public const float DiceHalf = 0.5f;
 
         // ------------------------------------------------------------------ board
@@ -14,18 +17,26 @@ namespace Ludo.Logic.Geometry
         public static MeshData BuildBoard(BoardTheme theme, bool[] activeSeats)
         {
             var m = new MeshData();
+
+            // Frame and the pale field the track sits on (the field shows through the gaps between squares).
             MeshBuilder.AddBeveledBox(m, new Vec3(7, -0.35f, 7), new Vec3(7.9f, 0.35f, 7.9f), 0.22f, theme.Slab);
+            MeshBuilder.AddBeveledBox(m, new Vec3(7, -0.02f, 7), new Vec3(7.55f, 0.05f, 7.55f), 0.03f, theme.Field);
 
             for (int seat = 0; seat < Board.SeatCount; seat++)
             {
                 bool on = activeSeats[seat];
-                var tint = Rgba.Lerp(SeatPalette.Seat[seat], Rgba.White, on ? theme.PadWhiten : theme.DimWhiten);
+                var color = Rgba.Lerp(SeatPalette.Seat[seat], Rgba.White, on ? theme.PadWhiten : theme.DimWhiten);
+                var yard = on ? theme.Yard : Rgba.Lerp(theme.Yard, theme.Field, 0.45f);
                 var c = BoardLayout.BaseCenter(seat);
-                MeshBuilder.AddBeveledBox(m, new Vec3(c.X, 0.05f, c.Y), new Vec3(2.8f, 0.05f, 2.8f), 0.04f, tint);
+
+                // The classic corner: a saturated square with a white yard set into it, and a coloured ring for each pawn.
+                MeshBuilder.AddBeveledBox(m, new Vec3(c.X, 0.05f, c.Y), new Vec3(2.85f, 0.05f, 2.85f), 0.04f, color);
+                MeshBuilder.AddBeveledBox(m, new Vec3(c.X, 0.06f, c.Y), new Vec3(2.25f, 0.06f, 2.25f), 0.04f, yard);
                 for (int t = 0; t < Board.TokensPerSeat; t++)
                 {
                     var s = BoardLayout.BaseSlot(seat, t);
-                    MeshBuilder.AddCylinder(m, new Vec3(s.X, 0.10f, s.Y), 0.58f, 0.02f, 20, tint.Darker(on ? 0.35f : 0.12f));
+                    MeshBuilder.AddCylinder(m, new Vec3(s.X, 0.12f, s.Y), 0.68f, 0.018f, 24, color);
+                    MeshBuilder.AddCylinder(m, new Vec3(s.X, 0.138f, s.Y), 0.5f, 0.012f, 24, yard);
                 }
             }
 
@@ -33,13 +44,13 @@ namespace Ludo.Logic.Geometry
             {
                 var p = BoardLayout.RingCell(i);
                 int k = i % Board.SeatSpacing, owner = i / Board.SeatSpacing;
-                Rgba color = k == 0 ? Rgba.Lerp(SeatPalette.Seat[owner], Rgba.White, 0.25f) : theme.RingCell;
+                Rgba color = k == 0 ? SeatPalette.Seat[owner] : theme.RingCell;
                 MeshBuilder.AddBeveledBox(m, new Vec3(p.X, CellTop * 0.5f, p.Y), new Vec3(0.46f, CellTop * 0.5f, 0.46f), 0.04f, color);
 
                 if (k == Board.StarOffset)
-                    MeshBuilder.AddPrism(m, MeshBuilder.Star(p.X, p.Y, 0.32f, 0.14f), CellTop, CellTop + 0.02f, theme.Mark);
+                    MeshBuilder.AddPrism(m, MeshBuilder.Star(p.X, p.Y, 0.34f, 0.15f), CellTop, CellTop + 0.02f, theme.Mark);
                 if (k == 0)
-                    MeshBuilder.AddPrism(m, SeatShape(owner, p.X, p.Y, 0.28f), CellTop, CellTop + 0.02f, SeatPalette.Seat[owner].Darker(0.45f));
+                    MeshBuilder.AddPrism(m, SeatShape(owner, p.X, p.Y, 0.28f), CellTop, CellTop + 0.02f, Rgba.White);
             }
 
             for (int seat = 0; seat < Board.SeatCount; seat++)
@@ -47,7 +58,7 @@ namespace Ludo.Logic.Geometry
                 {
                     var p = BoardLayout.ColumnCell(seat, k);
                     MeshBuilder.AddBeveledBox(m, new Vec3(p.X, CellTop * 0.5f, p.Y), new Vec3(0.46f, CellTop * 0.5f, 0.46f), 0.04f,
-                        Rgba.Lerp(SeatPalette.Seat[seat], Rgba.White, 0.35f));
+                        Rgba.Lerp(SeatPalette.Seat[seat], Rgba.White, 0.12f));
                 }
 
             // Home: four seat-coloured wedges meeting in the middle. Seat 0's wedge is the left one; the rest are rotations.
@@ -59,6 +70,39 @@ namespace Ludo.Logic.Geometry
                 var poly = new List<(float, float)> { (a.X, a.Y), (b.X, b.Y), (tip.X, tip.Y) };
                 MeshBuilder.AddPrism(m, poly, 0f, CellTop, SeatPalette.Seat[seat]);
             }
+            return m;
+        }
+
+        /// <summary>
+        /// The table under the board: a big grid with a radial gradient (lighter in the middle) and faint concentric
+        /// ripples, so the area around the board looks designed instead of empty. Origin = board centre, just below the frame.
+        /// </summary>
+        public static MeshData BuildGround(BoardTheme theme)
+        {
+            const int n = 40;
+            const float half = 60f, y = -0.75f;
+            var m = new MeshData();
+            var idx = new int[(n + 1) * (n + 1)];
+            for (int j = 0; j <= n; j++)
+                for (int i = 0; i <= n; i++)
+                {
+                    float x = 7f + (i / (float)n * 2f - 1f) * half, z = 7f + (j / (float)n * 2f - 1f) * half;
+                    float r = (float)System.Math.Sqrt((x - 7f) * (x - 7f) + (z - 7f) * (z - 7f));
+                    float t = r / (half * 0.9f);
+                    t = t > 1f ? 1f : t;
+                    t = t * t * (3f - 2f * t);                                           // smoothstep
+                    float ripple = 1f + 0.05f * (float)System.Math.Sin(r * 0.75f) * (1f - t * 0.6f);
+                    var c = Rgba.Lerp(theme.GroundInner, theme.GroundOuter, t);
+                    idx[j * (n + 1) + i] = m.AddVertex(new Vec3(x, y, z), Vec3.Up, new Rgba(c.R * ripple, c.G * ripple, c.B * ripple, 1f));
+                }
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    int a = idx[j * (n + 1) + i], b = idx[j * (n + 1) + i + 1], c2 = idx[(j + 1) * (n + 1) + i + 1], d = idx[(j + 1) * (n + 1) + i];
+                    // Up-facing under Unity's rule: cross(b - a, c - a) must point +Y.
+                    m.AddTriangle(a, d, c2);
+                    m.AddTriangle(a, c2, b);
+                }
             return m;
         }
 
@@ -81,7 +125,7 @@ namespace Ludo.Logic.Geometry
             var m = new MeshData();
             Rgba body = SeatPalette.Seat[seat];
             Rgba foot = body.Darker(0.30f);
-            Rgba accent = body.Lighter(0.45f);
+            Rgba accent = body.Lighter(0.28f);
 
             var profile = new List<ProfilePoint>
             {

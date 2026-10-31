@@ -14,7 +14,7 @@ namespace Ludo.Logic.Geometry
     {
         public const float BoardWidth = 15.6f;
         public const float VerticalFovDegrees = 48f;
-        public const float PitchDegrees = 58f;
+        public const float PitchDegrees = 74f;
 
         /// <summary>The board's outermost cell corners must sit inside this fraction of the screen half-width.</summary>
         public const float TargetNdc = 0.96f;

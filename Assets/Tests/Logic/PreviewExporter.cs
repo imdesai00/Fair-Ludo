@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using Ludo.Logic.Bots;
+using Ludo.Logic.Data;
 using Ludo.Logic.Geometry;
 using NUnit.Framework;
 
@@ -83,11 +84,11 @@ namespace Ludo.Logic.Tests
                         double a = Math.PI * 2 * i / g.Count + Math.PI * 0.25, r = g.Count == 2 ? 0.24 : 0.3;
                         x += Math.Cos(a) * r; z += Math.Sin(a) * r; scale = g.Count == 2 ? 0.8 : 0.68;
                     }
-                    list.Add(new Inst { Mesh = "token" + g[i].seat, X = x, Y = SolidMeshes.TokenRestY, Z = z, Scale = scale });
+                    list.Add(new Inst { Mesh = "token" + g[i].seat, X = x, Y = SolidMeshes.TokenRestY, Z = z, Scale = scale * SolidMeshes.PawnScale });
                 }
         }
 
-        static string Scene(string name, BoardTheme th, CameraPose cam, double aspect, List<Inst> insts, string note)
+        static string Scene(string name, BoardTheme th, CameraPose cam, double aspect, List<Inst> insts, string note, string hud = null)
         {
             var sb = new StringBuilder();
             sb.Append('"').Append(name).Append("\":{\"note\":\"").Append(note).Append("\",\"theme\":{\"name\":\"").Append(th.Name)
@@ -96,8 +97,29 @@ namespace Ludo.Logic.Tests
             sb.Append("\"camera\":{\"pos\":[").Append(F(cam.Position.X)).Append(',').Append(F(cam.Position.Y)).Append(',').Append(F(cam.Position.Z))
               .Append("],\"look\":[").Append(F(cam.LookAt.X)).Append(',').Append(F(cam.LookAt.Y)).Append(',').Append(F(cam.LookAt.Z))
               .Append("],\"fov\":").Append(F(CameraFraming.VerticalFovDegrees)).Append(",\"aspect\":").Append(F(aspect)).Append("},\"instances\":[");
-            sb.Append(string.Join(",", insts.ConvertAll(Json))).Append("]}");
-            return sb.ToString();
+            sb.Append(string.Join(",", insts.ConvertAll(Json))).Append("]");
+            if (hud != null) sb.Append(",\"hud\":").Append(hud);
+            return sb.Append('}').ToString();
+        }
+
+        // Layout numbers for the approximate HUD mock (the real card positions, from HudLayout).
+        static string HudJson(LudoGame game, MatchSetup setup, int activeSeat, string profile)
+        {
+            const float w = 1080, h = 2340;
+            HudLayout.CardBands(w, h, out float tMin, out float tMax, out float bMin, out float bMax);
+            var sb = new StringBuilder();
+            sb.Append("{\"canvas\":").Append(F(HudLayout.CanvasHeight(w, h))).Append(",\"cardH\":").Append(F(HudLayout.CardHeight))
+              .Append(",\"topMin\":").Append(F(tMin)).Append(",\"topMax\":").Append(F(tMax)).Append(",\"botMin\":").Append(F(bMin)).Append(",\"botMax\":").Append(F(bMax))
+              .Append(",\"active\":").Append(activeSeat).Append(",\"banner\":\"").Append(PlayerNames.For(setup, activeSeat, profile)).Append("'s turn\",\"cards\":[");
+            for (int s = 0; s < 4; s++)
+            {
+                if (s > 0) sb.Append(',');
+                int homeTokens = game.TokensHome(s);
+                sb.Append("{\"on\":").Append(game.IsSeatActive(s) ? "true" : "false")
+                  .Append(",\"name\":\"").Append(PlayerNames.For(setup, s, profile)).Append("\",\"sub\":\"").Append(PlayerNames.Subtitle(setup, s))
+                  .Append("\",\"home\":").Append(homeTokens).Append(",\"dice\":").Append(s == activeSeat ? 0 : (s % 6) + 1).Append('}');
+            }
+            return sb.Append("]}").ToString();
         }
 
         [Test]
@@ -112,6 +134,7 @@ namespace Ludo.Logic.Tests
 
             var meshes = new StringBuilder();
             for (int t = 0; t < Themes.All.Length; t++) { WriteMesh(meshes, "board" + t, SolidMeshes.BuildBoard(Themes.All[t], all)); meshes.Append(','); }
+            for (int t = 0; t < Themes.All.Length; t++) { WriteMesh(meshes, "ground" + t, SolidMeshes.BuildGround(Themes.All[t])); meshes.Append(','); }
             WriteMesh(meshes, "board_2p", SolidMeshes.BuildBoard(Themes.All[0], new[] { true, false, true, false })); meshes.Append(',');
             for (int s = 0; s < 4; s++) { WriteMesh(meshes, "token" + s, SolidMeshes.BuildToken(s)); meshes.Append(','); }
             WriteMesh(meshes, "dice", SolidMeshes.BuildDice()); meshes.Append(',');
@@ -124,9 +147,9 @@ namespace Ludo.Logic.Tests
 
             // 1. a new 4-player game, overview camera
             var start = new LudoGame(MatchConfig.ForPlayerCount(4));
-            var l1 = new List<Inst> { new Inst { Mesh = "board0" } };
+            var l1 = new List<Inst> { new Inst { Mesh = "ground0" }, new Inst { Mesh = "board0" } };
             Pawns(l1, start);
-            scenes.Add(Scene("start_wood", th0, CameraFraming.ForSeat((float)aspect, 0, CameraFraming.FocusStyle.None), aspect, l1, "New 4-player game, Classic Wood, overview camera"));
+            scenes.Add(Scene("start_classic", th0, CameraFraming.ForSeat((float)aspect, 0, CameraFraming.FocusStyle.None), aspect, l1, "New 4-player game, Classic theme, overview camera"));
 
             // 2. mid-game (seeded bots), dice showing 5, turn frame on seat 1, camera focused on seat 1
             var mid = new LudoGame(MatchConfig.ForPlayerCount(4));
@@ -135,12 +158,13 @@ namespace Ludo.Logic.Tests
             {
                 if (mid.Phase == GamePhase.AwaitingRoll) mid.ApplyRoll(T.R(mid.CurrentSeat, rolls.Next(1, 7))); else mid.ApplyMove(bot.ChooseToken(mid));
             }
-            var l2 = new List<Inst> { new Inst { Mesh = "board0" } };
+            var l2 = new List<Inst> { new Inst { Mesh = "ground0" }, new Inst { Mesh = "board0" } };
             Pawns(l2, mid);
             Dice(l2, 5, 137.5);
             var bc = BoardLayout.BaseCenter(1);
             l2.Add(new Inst { Mesh = "turnframe", X = bc.X, Y = SolidMeshes.CellTop, Z = bc.Y, TintColor = SeatPalette.Seat[1].Lighter(0.3f) });
-            scenes.Add(Scene("mid_focus_seat1", th0, CameraFraming.ForSeat((float)aspect, 1, CameraFraming.FocusStyle.Gentle), aspect, l2, "Mid-game, dice shows 5, turn frame + GENTLE camera focus on seat 1 (blue square)"));
+            var vsSetup = MatchSetup.Default(SetupMode.VsBots);
+            scenes.Add(Scene("mid_focus_seat1", th0, CameraFraming.ForSeat((float)aspect, 1, CameraFraming.FocusStyle.Gentle), aspect, l2, "Mid-game, dice shows 5, turn frame + GENTLE camera focus on seat 1 (blue square)", HudJson(mid, vsSetup, 1, "Ace")));
 
             var lz = new List<Inst>(l2);
             scenes.Add(Scene("mid_zoom_seat1", th0, CameraFraming.ForSeat((float)aspect, 1, CameraFraming.FocusStyle.Zoom), aspect, lz, "Same position with the optional ZOOM focus (crops the far side)"));
@@ -148,20 +172,20 @@ namespace Ludo.Logic.Tests
             // 3. other themes, start position
             for (int t = 1; t < Themes.All.Length; t++)
             {
-                var l = new List<Inst> { new Inst { Mesh = "board" + t } };
+                var l = new List<Inst> { new Inst { Mesh = "ground" + t }, new Inst { Mesh = "board" + t } };
                 Pawns(l, start);
                 Dice(l, 6, 40);
-                scenes.Add(Scene("start_" + (t == 1 ? "neon" : "garden"), Themes.All[t], CameraFraming.ForSeat((float)aspect, 0, CameraFraming.FocusStyle.None), aspect, l, Themes.All[t].Name + ", dice shows 6"));
+                scenes.Add(Scene("start_" + (t == 1 ? "neon" : t == 2 ? "garden" : "wood"), Themes.All[t], CameraFraming.ForSeat((float)aspect, 0, CameraFraming.FocusStyle.None), aspect, l, Themes.All[t].Name + ", dice shows 6"));
             }
 
             // 4. two-player game (opposite corners lit, others dimmed)
             var two = new LudoGame(MatchConfig.ForPlayerCount(2));
-            var l4 = new List<Inst> { new Inst { Mesh = "board_2p" } };
+            var l4 = new List<Inst> { new Inst { Mesh = "ground0" }, new Inst { Mesh = "board_2p" } };
             Pawns(l4, two);
             scenes.Add(Scene("two_player", th0, CameraFraming.ForSeat((float)aspect, 0, CameraFraming.FocusStyle.None), aspect, l4, "2-player game: seats 0 and 2 active, 1 and 3 dimmed"));
 
             // 5. podium
-            var l5 = new List<Inst> { new Inst { Mesh = "podium" } };
+            var l5 = new List<Inst> { new Inst { Mesh = "ground0" }, new Inst { Mesh = "podium" } };
             int[] order = { 1, 3, 0, 2 };
             for (int rank = 1; rank <= 4; rank++)
             {

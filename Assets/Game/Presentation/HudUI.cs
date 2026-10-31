@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Ludo.Logic;
+using Ludo.Logic.Data;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -28,8 +29,9 @@ namespace Ludo.Presentation
     }
 
     /// <summary>
-    /// All 2D UI: the full-screen screens (menu, setup, settings, stats, fairness, pause), the in-game HUD
-    /// (player chips, roll, emotes, popups) and the results card. Built entirely in code.
+    /// All 2D UI: the full-screen screens (menu, setup, profile, history, settings, stats, fairness, pause), the in-game HUD
+    /// and the results card. The HUD follows the usual Ludo layout: one player card in each corner of the screen, next to its
+    /// corner of the board, with the dice button inside the card of whoever is about to roll.
     /// Screens edit <see cref="UiContext"/> and raise callbacks; the app persists and applies them.
     /// </summary>
     public sealed class HudUI : MonoBehaviour
@@ -60,24 +62,27 @@ namespace Ludo.Presentation
         ReportScreen reportScreen;
 
         // HUD
-        Text status, dice, popup;
-        Button rollButton, emoteButton;
-        Text rollLabel;
+        Text banner, popup;
+        Button emoteButton;
         RectTransform emotePicker, skipOverlay;
         float popupTime, popupLength;
-        readonly PlayerChip[] chips = new PlayerChip[Board.SeatCount];
-        RectTransform chipsRoot;
+        readonly PlayerCard[] cards = new PlayerCard[Board.SeatCount];
+        int rollSeat = -1;
+        readonly int[] shownDice = new int[Board.SeatCount];
 
         // results
         RectTransform resultsRoot;
         readonly Text[] resultRows = new Text[Board.SeatCount];
         readonly Image[] resultIcons = new Image[Board.SeatCount];
 
-        sealed class PlayerChip
+        const float CardHeight = HudLayout.CardHeight;
+
+        sealed class PlayerCard
         {
             public RectTransform Root;
-            public Image Glow, Back, Icon;
-            public Text Name, Role;
+            public Image Glow, Back, AvatarBack, AvatarIcon, Dice;
+            public Text Name, Sub;
+            public Button DiceButton;
             public readonly Image[] Pips = new Image[Board.TokensPerSeat];
             public bool Active;
         }
@@ -115,7 +120,8 @@ namespace Ludo.Presentation
             var back = Kit.Rect("Backdrop", canvasGo.transform);
             Flow.StretchTo(back);
             backdrop = back.gameObject.AddComponent<Image>();
-            backdrop.color = UiTheme.Bg;
+            backdrop.sprite = Kit.Backdrop;
+            backdrop.color = Color.white;
             backdrop.gameObject.SetActive(false);
 
             screensSafe = Kit.Rect("ScreensSafe", canvasGo.transform);
@@ -132,6 +138,8 @@ namespace Ludo.Presentation
             Register(ScreenId.Stats, new StatsScreen());
             Register(ScreenId.Fairness, new FairnessScreen());
             Register(ScreenId.Pause, new PauseScreen());
+            Register(ScreenId.Profile, new ProfileScreen());
+            Register(ScreenId.History, new HistoryScreen());
             reportScreen = new ReportScreen();
             Register(ScreenId.Report, reportScreen);
         }
@@ -147,27 +155,27 @@ namespace Ludo.Presentation
             hudRoot = Kit.Rect("Hud", hudSafe);
             Flow.StretchTo(hudRoot);
 
-            chipsRoot = Kit.Rect("Chips", hudRoot);
-            chipsRoot.anchorMin = new Vector2(0f, 1f); chipsRoot.anchorMax = new Vector2(1f, 1f);
-            chipsRoot.offsetMin = new Vector2(16f, -190f); chipsRoot.offsetMax = new Vector2(-16f, -16f);
-            for (int s = 0; s < Board.SeatCount; s++) chips[s] = BuildChip(s);
+            for (int s = 0; s < Board.SeatCount; s++) cards[s] = BuildCard(s);
 
-            status = Kit.Label(hudRoot, "", 40, UiTheme.Text, TextAnchor.UpperCenter);
-            status.rectTransform.anchorMin = new Vector2(0f, 1f); status.rectTransform.anchorMax = new Vector2(1f, 1f);
-            status.rectTransform.offsetMin = new Vector2(30f, -310f); status.rectTransform.offsetMax = new Vector2(-30f, -200f);
+            // top bar: pause, a one-line banner, emotes
+            var pause = Kit.Button(hudRoot, "Pause", UiTheme.PanelHi, () => Open(ScreenId.Pause), 34);
+            var prt = pause.GetComponent<RectTransform>();
+            prt.anchorMin = prt.anchorMax = new Vector2(0f, 1f);
+            prt.pivot = new Vector2(0f, 1f);
+            prt.offsetMin = new Vector2(24f, -130f); prt.offsetMax = new Vector2(214f, -24f);
 
-            dice = Kit.Label(hudRoot, "", 150, UiTheme.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
-            dice.rectTransform.anchorMin = dice.rectTransform.anchorMax = new Vector2(0.5f, 0f);
-            dice.rectTransform.offsetMin = new Vector2(-150f, 270f); dice.rectTransform.offsetMax = new Vector2(150f, 440f);
+            emoteButton = Kit.Button(hudRoot, "Emote", new Color32(166, 92, 230, 255), () => emotePicker.gameObject.SetActive(!emotePicker.gameObject.activeSelf), 34);
+            var ert = emoteButton.GetComponent<RectTransform>();
+            ert.anchorMin = ert.anchorMax = new Vector2(1f, 1f);
+            ert.pivot = new Vector2(1f, 1f);
+            ert.offsetMin = new Vector2(-214f, -130f); ert.offsetMax = new Vector2(-24f, -24f);
+            emoteButton.gameObject.SetActive(false);
 
-            rollButton = Kit.Button(hudRoot, "ROLL", UiTheme.Accent, () => RollPressed?.Invoke(), 56, UiTheme.AccentDark);
-            var rrt = rollButton.GetComponent<RectTransform>();
-            rrt.anchorMin = rrt.anchorMax = new Vector2(0.5f, 0f);
-            rrt.offsetMin = new Vector2(-300f, 70f); rrt.offsetMax = new Vector2(300f, 250f);
-            rollLabel = rollButton.GetComponentInChildren<Text>();
-            rollButton.gameObject.SetActive(false);
+            banner = Kit.Label(hudRoot, "", 40, UiTheme.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
+            banner.rectTransform.anchorMin = new Vector2(0f, 1f); banner.rectTransform.anchorMax = new Vector2(1f, 1f);
+            banner.rectTransform.offsetMin = new Vector2(230f, -140f); banner.rectTransform.offsetMax = new Vector2(-230f, -14f);
 
-            // Tap-to-skip layer: above the HUD, below the buttons that must stay usable during animations.
+            // Tap-to-skip layer: above the cards, below the buttons that must stay usable during animations.
             skipOverlay = Kit.Rect("SkipOverlay", hudRoot);
             Flow.StretchTo(skipOverlay);
             var img = skipOverlay.gameObject.AddComponent<Image>();
@@ -177,22 +185,15 @@ namespace Ludo.Presentation
             btn.onClick.AddListener(() => SkipPressed?.Invoke());
             skipOverlay.gameObject.SetActive(false);
 
-            var pause = Kit.Button(hudRoot, "Pause", UiTheme.PanelHi, () => Open(ScreenId.Pause), 38);
-            var prt = pause.GetComponent<RectTransform>();
-            prt.anchorMin = prt.anchorMax = new Vector2(0f, 0f);
-            prt.pivot = new Vector2(0f, 0f);
-            prt.offsetMin = new Vector2(20f, 70f); prt.offsetMax = new Vector2(230f, 200f);
+            // pause + emote + banner must stay clickable/visible above the skip layer
+            prt.SetAsLastSibling();
+            ((RectTransform)emoteButton.transform).SetAsLastSibling();
+            banner.rectTransform.SetAsLastSibling();
 
-            emoteButton = Kit.Button(hudRoot, "Emote", new Color32(140, 90, 180, 255), () => emotePicker.gameObject.SetActive(!emotePicker.gameObject.activeSelf), 38);
-            var ert = emoteButton.GetComponent<RectTransform>();
-            ert.anchorMin = ert.anchorMax = new Vector2(1f, 0f);
-            ert.pivot = new Vector2(1f, 0f);
-            ert.offsetMin = new Vector2(-230f, 70f); ert.offsetMax = new Vector2(-20f, 200f);
-            emoteButton.gameObject.SetActive(false);
-
-            emotePicker = Kit.Box(hudRoot, "EmotePicker", new Color(0.05f, 0.06f, 0.1f, 0.94f)).rectTransform;
-            emotePicker.anchorMin = emotePicker.anchorMax = new Vector2(0.5f, 0f);
-            emotePicker.offsetMin = new Vector2(-510f, 220f); emotePicker.offsetMax = new Vector2(510f, 660f);
+            emotePicker = Kit.Box(hudRoot, "EmotePicker", new Color(0.06f, 0.05f, 0.18f, 0.96f)).rectTransform;
+            emotePicker.anchorMin = emotePicker.anchorMax = new Vector2(0.5f, 0.5f);
+            emotePicker.sizeDelta = new Vector2(1020f, 440f);
+            emotePicker.anchoredPosition = Vector2.zero;
             emotePicker.gameObject.SetActive(false);
 
             popup = Kit.Label(hudRoot, "", 150, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -203,30 +204,41 @@ namespace Ludo.Presentation
             hudRoot.gameObject.SetActive(false);
         }
 
-        PlayerChip BuildChip(int seat)
+        PlayerCard BuildCard(int seat)
         {
-            var c = new PlayerChip();
-            c.Root = Kit.Rect("Chip" + seat, chipsRoot);
+            var c = new PlayerCard();
+            Color seatColor = GameStyle.SeatColors[seat];
+            c.Root = Kit.Rect("Card" + seat, hudRoot);
 
-            c.Glow = Kit.Box(c.Root, "Glow", UiTheme.Accent);
+            c.Glow = Kit.Box(c.Root, "Glow", Color.white);
             c.Glow.rectTransform.anchorMin = Vector2.zero; c.Glow.rectTransform.anchorMax = Vector2.one;
-            c.Glow.rectTransform.offsetMin = new Vector2(-6f, -6f); c.Glow.rectTransform.offsetMax = new Vector2(6f, 6f);
+            c.Glow.rectTransform.offsetMin = new Vector2(-8f, -8f); c.Glow.rectTransform.offsetMax = new Vector2(8f, 8f);
 
-            c.Back = Kit.Box(c.Root, "Back", UiTheme.Panel);
+            c.Back = Kit.Box(c.Root, "Back", UiTheme.Darker(seatColor, 0.18f));
             Flow.StretchTo(c.Back.rectTransform);
+            var sh = c.Back.gameObject.AddComponent<Shadow>();
+            sh.effectColor = new Color(0f, 0f, 0f, 0.35f);
+            sh.effectDistance = new Vector2(0f, -8f);
 
-            c.Icon = Kit.Icon(c.Back.transform, seat, 54f);
-            c.Icon.rectTransform.anchorMin = c.Icon.rectTransform.anchorMax = new Vector2(0f, 1f);
-            c.Icon.rectTransform.pivot = new Vector2(0f, 1f);
-            c.Icon.rectTransform.anchoredPosition = new Vector2(12f, -12f);
+            // avatar: a white disc carrying the seat's shape in its colour (so colour is never the only cue)
+            c.AvatarBack = Kit.Rect("AvatarBack", c.Back.transform).gameObject.AddComponent<Image>();
+            c.AvatarBack.sprite = Kit.Disc;
+            c.AvatarBack.color = Color.white;
+            c.AvatarBack.raycastTarget = false;
+            var ab = c.AvatarBack.rectTransform;
+            ab.anchorMin = ab.anchorMax = new Vector2(0f, 0.5f); ab.pivot = new Vector2(0f, 0.5f);
+            ab.sizeDelta = new Vector2(112f, 112f); ab.anchoredPosition = new Vector2(16f, 8f);
+            c.AvatarIcon = Kit.Icon(ab, seat, 76f);
+            c.AvatarIcon.rectTransform.anchorMin = c.AvatarIcon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            c.AvatarIcon.rectTransform.anchoredPosition = Vector2.zero;
 
-            c.Name = Kit.Label(c.Back.transform, GameStyle.SeatNames[seat].Split(' ')[0], 34, UiTheme.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
+            c.Name = Kit.Label(c.Back.transform, "", 36, UiTheme.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
             c.Name.rectTransform.anchorMin = new Vector2(0f, 0.5f); c.Name.rectTransform.anchorMax = Vector2.one;
-            c.Name.rectTransform.offsetMin = new Vector2(72f, 0f); c.Name.rectTransform.offsetMax = new Vector2(-6f, -8f);
+            c.Name.rectTransform.offsetMin = new Vector2(142f, 0f); c.Name.rectTransform.offsetMax = new Vector2(-168f, -14f);
 
-            c.Role = Kit.Label(c.Back.transform, "", 26, UiTheme.TextDim, TextAnchor.MiddleLeft);
-            c.Role.rectTransform.anchorMin = new Vector2(0f, 0.28f); c.Role.rectTransform.anchorMax = new Vector2(1f, 0.55f);
-            c.Role.rectTransform.offsetMin = new Vector2(72f, 0f); c.Role.rectTransform.offsetMax = new Vector2(-6f, 0f);
+            c.Sub = Kit.Label(c.Back.transform, "", 26, new Color(1f, 1f, 1f, 0.82f), TextAnchor.MiddleLeft);
+            c.Sub.rectTransform.anchorMin = new Vector2(0f, 0.28f); c.Sub.rectTransform.anchorMax = new Vector2(1f, 0.56f);
+            c.Sub.rectTransform.offsetMin = new Vector2(142f, 0f); c.Sub.rectTransform.offsetMax = new Vector2(-168f, 0f);
 
             for (int i = 0; i < Board.TokensPerSeat; i++)
             {
@@ -236,11 +248,57 @@ namespace Ludo.Presentation
                 img.raycastTarget = false;
                 rt.anchorMin = rt.anchorMax = new Vector2(0f, 0f);
                 rt.pivot = new Vector2(0f, 0f);
-                rt.sizeDelta = new Vector2(24f, 24f);
-                rt.anchoredPosition = new Vector2(14f + i * 32f, 10f);
+                rt.sizeDelta = new Vector2(26f, 26f);
+                rt.anchoredPosition = new Vector2(146f + i * 36f, 18f);
                 c.Pips[i] = img;
             }
+
+            // the dice button: tap it to roll when it is your turn
+            int s = seat;
+            c.DiceButton = Kit.Button(c.Back.transform, "", Color.white, () => OnDiceTapped(s), 20);
+            c.DiceButton.GetComponentInChildren<Text>().gameObject.SetActive(false);
+            var db = c.DiceButton.GetComponent<RectTransform>();
+            db.anchorMin = db.anchorMax = new Vector2(1f, 0.5f); db.pivot = new Vector2(1f, 0.5f);
+            db.sizeDelta = new Vector2(140f, 140f); db.anchoredPosition = new Vector2(-16f, 4f);
+            c.Dice = Kit.Rect("Face", db).gameObject.AddComponent<Image>();
+            c.Dice.sprite = Kit.DiceFaces[0];
+            c.Dice.raycastTarget = false;
+            Flow.StretchTo(c.Dice.rectTransform);
+            c.DiceButton.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.0f);   // the face sprite is the button's look
+            c.DiceButton.interactable = false;
+
+            c.Root.gameObject.SetActive(false);
             return c;
+        }
+
+        void OnDiceTapped(int seat)
+        {
+            if (seat == rollSeat) RollPressed?.Invoke();
+        }
+
+        /// <summary>
+        /// Places the four cards just outside the board, in the screen corners matching their board corners.
+        /// <paramref name="boardTop"/>/<paramref name="boardBottom"/> are the board's edges as fractions of the screen height (0 = bottom).
+        /// </summary>
+        public void LayoutCards(float boardTop, float boardBottom)
+        {
+            var safe = Screen.safeArea;
+            float h = Mathf.Max(1f, safe.height);
+            float ToSafe(float frac) => Mathf.Clamp01((frac * Screen.height - safe.yMin) / h);
+            const float gap = HudLayout.CardGap;   // canvas units, applied as an offset from the anchor
+
+            // seats: 0 bottom-left, 1 bottom-right, 2 top-right, 3 top-left
+            for (int seat = 0; seat < Board.SeatCount; seat++)
+            {
+                bool top = seat >= 2, left = seat == 0 || seat == 3;
+                var rt = cards[seat].Root;
+                float y = top ? ToSafe(boardTop) : ToSafe(boardBottom);
+                rt.anchorMin = new Vector2(left ? 0.02f : 0.51f, y);
+                rt.anchorMax = new Vector2(left ? 0.49f : 0.98f, y);
+                rt.pivot = new Vector2(0.5f, top ? 0f : 1f);
+                rt.sizeDelta = new Vector2(0f, CardHeight);
+                rt.anchoredPosition = new Vector2(0f, top ? gap : -gap);
+            }
         }
 
         void BuildResults()
@@ -249,11 +307,11 @@ namespace Ludo.Presentation
             resultsRoot = Kit.Rect("Results", hudRoot);
             Flow.StretchTo(resultsRoot);
 
-            var card = Kit.Box(resultsRoot, "Card", new Color(0.06f, 0.07f, 0.11f, 0.9f), raycast: true).rectTransform; // swallows taps meant for the buttons underneath
+            var card = Kit.Box(resultsRoot, "Card", new Color(0.09f, 0.07f, 0.28f, 0.92f), raycast: true).rectTransform; // swallows taps meant for the buttons underneath
             card.anchorMin = new Vector2(0f, 0f); card.anchorMax = new Vector2(1f, 0f);
             card.offsetMin = Vector2.zero; card.offsetMax = new Vector2(0f, 780f);
 
-            var title = Kit.Label(card, "Results", 56, UiTheme.Accent, TextAnchor.MiddleCenter, FontStyle.Bold);
+            var title = Kit.Label(card, "Results", 60, UiTheme.Accent, TextAnchor.MiddleCenter, FontStyle.Bold);
             title.rectTransform.anchorMin = new Vector2(0f, 1f);
             title.rectTransform.offsetMin = new Vector2(0f, -110f); title.rectTransform.offsetMax = new Vector2(0f, -10f);
 
@@ -269,8 +327,7 @@ namespace Ludo.Presentation
                 icon.rectTransform.anchoredPosition = new Vector2(120f, 0f);
                 resultIcons[i] = icon;
 
-                var t = Kit.Label(row, "", 42, UiTheme.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
-                t.rectTransform.offsetMin = new Vector2(0f, 0f);
+                var t = Kit.Label(row, "", 40, UiTheme.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
                 resultRows[i] = t;
             }
 
@@ -307,7 +364,7 @@ namespace Ludo.Presentation
             screen.Root.SetAsLastSibling();
             screen.OnShow();
             backdrop.gameObject.SetActive(true);
-            backdrop.color = id == ScreenId.Pause ? UiTheme.Scrim : UiTheme.Bg;
+            backdrop.color = id == ScreenId.Pause ? new Color(1f, 1f, 1f, 0.9f) : Color.white;
             emotePicker.gameObject.SetActive(false);
         }
 
@@ -327,7 +384,7 @@ namespace Ludo.Presentation
             var top = stack[stack.Count - 1];
             screens[top].Root.gameObject.SetActive(true);
             screens[top].OnShow();
-            backdrop.color = top == ScreenId.Pause ? UiTheme.Scrim : UiTheme.Bg;
+            backdrop.color = top == ScreenId.Pause ? new Color(1f, 1f, 1f, 0.9f) : Color.white;
         }
 
         public void CloseAllScreens()
@@ -357,7 +414,7 @@ namespace Ludo.Presentation
         public void ShowHud(bool visible)
         {
             hudRoot.gameObject.SetActive(visible);
-            if (!visible) { rollButton.gameObject.SetActive(false); emotePicker.gameObject.SetActive(false); skipOverlay.gameObject.SetActive(false); }
+            if (!visible) { rollSeat = -1; emotePicker.gameObject.SetActive(false); skipOverlay.gameObject.SetActive(false); }
         }
 
         public void BeginMatch()
@@ -366,22 +423,37 @@ namespace Ludo.Presentation
             CloseAllScreens();
             HideResults();
             ShowHud(true);
+            rollSeat = -1;
+            for (int s = 0; s < Board.SeatCount; s++) { shownDice[s] = 0; cards[s].Dice.sprite = Kit.DiceFaces[0]; cards[s].DiceButton.interactable = false; }
             SetStatus("");
-            SetDice(0);
             ShowEmoteButton(true);
         }
 
-        public void SetStatus(string s) => status.text = s;
+        /// <summary>The one-line banner at the top ("Blue's turn", "Captured!").</summary>
+        public void SetStatus(string s) => banner.text = s;
 
-        public void SetDice(int value) => dice.text = value <= 0 ? "" : value.ToString();
+        /// <summary>Shows the last roll on a seat's card (0 clears it back to the empty die).</summary>
+        public void SetDice(int seat, int value)
+        {
+            if (seat < 0 || seat >= Board.SeatCount) return;
+            shownDice[seat] = value;
+            RefreshDice(seat);
+        }
 
+        /// <summary>Makes one seat's dice button live ("tap to roll"), or turns them all off.</summary>
         public void ShowRoll(bool visible, int seat = 0)
         {
-            rollButton.gameObject.SetActive(visible);
-            if (!visible) return;
-            rollLabel.text = "ROLL";
-            rollButton.GetComponent<Image>().color = GameStyle.SeatColors[seat];
-            rollLabel.color = seat == 2 ? UiTheme.AccentDark : Color.white;
+            rollSeat = visible ? seat : -1;
+            for (int s = 0; s < Board.SeatCount; s++) RefreshDice(s);
+        }
+
+        void RefreshDice(int seat)
+        {
+            var c = cards[seat];
+            bool live = seat == rollSeat;
+            c.DiceButton.interactable = live;
+            // while it is your turn to roll, the die shows the "tap me" face; otherwise the last number it rolled
+            c.Dice.sprite = Kit.DiceFaces[live ? 0 : Mathf.Clamp(shownDice[seat], 0, 6)];
         }
 
         public void SetSkipOverlay(bool on) => skipOverlay.gameObject.SetActive(on);
@@ -397,7 +469,7 @@ namespace Ludo.Presentation
             for (int i = 0; i < icons.Length; i++)
             {
                 int index = i;
-                var cell = Kit.Box(emotePicker, "Emote" + i, new Color(1f, 1f, 1f, 0.1f), raycast: true);
+                var cell = Kit.Box(emotePicker, "Emote" + i, new Color(1f, 1f, 1f, 0.12f), raycast: true);
                 var b = cell.gameObject.AddComponent<Button>();
                 b.targetGraphic = cell;
                 b.onClick.AddListener(() => { Kit.PlayClick(); emotePicker.gameObject.SetActive(false); EmotePicked?.Invoke(index); });
@@ -427,33 +499,23 @@ namespace Ludo.Presentation
             popup.gameObject.SetActive(true);
         }
 
-        /// <summary>Refreshes the player chips: whose turn, tokens home, finishing rank.</summary>
+        /// <summary>Refreshes the cards: names, whose turn, tokens home, finishing rank.</summary>
         public void UpdatePlayers(LudoGame game)
         {
             var setup = Context.Save.MatchSetup;
-            int active = 0;
-            for (int s = 0; s < Board.SeatCount; s++) if (game.IsSeatActive(s)) active++;
-
-            int slot = 0;
+            string you = Context.Save.Profile.Name;
             for (int s = 0; s < Board.SeatCount; s++)
             {
-                var c = chips[s];
+                var c = cards[s];
                 bool on = game.IsSeatActive(s);
                 c.Root.gameObject.SetActive(on);
                 if (!on) continue;
 
-                var rt = c.Root;
-                rt.anchorMin = new Vector2(slot / (float)active, 0f);
-                rt.anchorMax = new Vector2((slot + 1) / (float)active, 1f);
-                rt.offsetMin = new Vector2(slot == 0 ? 0f : 5f, 0f);
-                rt.offsetMax = new Vector2(slot == active - 1 ? 0f : -5f, 0f);
-                slot++;
-
                 int rank = game.GetRank(s);
-                c.Role.text = rank > 0 ? Ordinal.Of(rank) + " place" : setup.Describe(s);
-                c.Role.color = rank > 0 ? UiTheme.Accent : UiTheme.TextDim;
+                c.Name.text = PlayerNames.For(setup, s, you);
+                c.Sub.text = rank > 0 ? Ordinal.Of(rank) + " place" : PlayerNames.Subtitle(setup, s);
                 for (int t = 0; t < Board.TokensPerSeat; t++)
-                    c.Pips[t].color = game.GetProgress(s, t) == Board.Home ? GameStyle.SeatColors[s] : new Color32(70, 76, 100, 255);
+                    c.Pips[t].color = game.GetProgress(s, t) == Board.Home ? Color.white : new Color(1f, 1f, 1f, 0.28f);
                 c.Active = game.Phase != GamePhase.GameOver && s == game.CurrentSeat && rank == 0;
                 c.Glow.gameObject.SetActive(c.Active);
             }
@@ -462,6 +524,7 @@ namespace Ludo.Presentation
         public void ShowResults(LudoGame game)
         {
             var setup = Context.Save.MatchSetup;
+            string you = Context.Save.Profile.Name;
             for (int i = 0; i < Board.SeatCount; i++)
             {
                 bool has = i < game.FinishOrder.Count;
@@ -471,7 +534,7 @@ namespace Ludo.Presentation
                 int seat = game.FinishOrder[i];
                 resultIcons[i].sprite = Kit.Shapes[seat];
                 resultIcons[i].color = GameStyle.SeatColors[seat];
-                resultRows[i].text = $"{Ordinal.Of(i + 1)}      {GameStyle.SeatNames[seat]}  -  {setup.Describe(seat)}   ({game.TokensHome(seat)}/4 home)";
+                resultRows[i].text = $"{Ordinal.Of(i + 1)}     {PlayerNames.For(setup, seat, you)}   ({game.TokensHome(seat)}/4 home)";
                 resultRows[i].rectTransform.offsetMin = new Vector2(200f, 0f);
             }
             resultsRoot.gameObject.SetActive(true);
@@ -499,13 +562,19 @@ namespace Ludo.Presentation
             }
 
             if (hudRoot.gameObject.activeSelf)
-                foreach (var c in chips)
+            {
+                float pulse = MotionSettings.Reduce ? 1f : 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 5f);
+                foreach (var c in cards)
                 {
                     if (!c.Active) continue;
                     var g = UiTheme.Accent;
-                    g.a = MotionSettings.Reduce ? 1f : 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 5f);
+                    g.a = pulse;
                     c.Glow.color = g;
                 }
+                if (rollSeat >= 0 && !MotionSettings.Reduce)
+                    cards[rollSeat].DiceButton.transform.localScale = Vector3.one * (1f + 0.07f * Mathf.Sin(Time.unscaledTime * 7f));
+                for (int s = 0; s < cards.Length; s++) if (s != rollSeat) cards[s].DiceButton.transform.localScale = Vector3.one;
+            }
 
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (Input.GetKeyDown(KeyCode.Escape)) OnAndroidBack();
