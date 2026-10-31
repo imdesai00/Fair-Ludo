@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.fairludo.app"
+    android:versionCode="1"
+    android:versionName="1.0.0">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="30" />
+    <!-- The ONLY permission: haptic feedback. No INTERNET: the game cannot reach a network even if it wanted to. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application android:label="Fair Ludo" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
+        android:hardwareAccelerated="true" android:usesCleartextTraffic="false">
+        <activity android:name=".MainActivity" android:label="Fair Ludo"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:screenOrientation="fullUser">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

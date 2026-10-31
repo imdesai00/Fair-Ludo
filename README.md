@@ -7,3 +7,7 @@ dotnet test LogicTests/Tests/Ludo.Logic.Tests.csproj     # 228 tests, ~30 s, inc
 ```
 
 Copy `Assets/Game` and `Assets/Tests` into a Unity 6 LTS (URP template) project to use them there.
+
+
+## Install on Android without Unity (free tools)
+`releases/FairLudo-debug-signed.apk` is a ready-to-sideload build of the **web edition** (see `docs/WEB_EDITION.md`): same rules, same fair dice, 2D board, 66 KB, VIBRATE permission only. Rebuild it with `android/build.sh`.
