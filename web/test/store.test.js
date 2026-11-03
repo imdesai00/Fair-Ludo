@@ -29,3 +29,26 @@ test('storage that throws never crashes the game', () => {
   assert.deepEqual(load(bad), defaultSave()); assert.equal(save(bad, defaultSave()), false);
 });
 test('names', () => { assert.equal(cleanName('   ', 'P'), 'P'); assert.equal(cleanName('A  B', 'P'), 'A B'); });
+
+import { cleanAvatar, cleanProfile, newProfileId, PROFILE_MAX, AVATAR_COUNT } from '../src/core/store.js';
+
+test('profiles: round trip, avatar validation, caps, unique ids', () => {
+  const s = mem(), d = defaultSave();
+  d.profiles = [{ id: newProfileId(), name: 'Asha', avatar: { t: 'e', i: 4 }, played: 3, won: 2 }, { id: newProfileId(), name: 'Ravi', avatar: { t: 'i', d: 'data:image/jpeg;base64,/9j/4AAQ' }, played: 0, won: 0 }];
+  d.slots = [d.profiles[1].id, null, 'ghost', null];
+  assert.ok(save(s, d));
+  const b = load(s);
+  assert.equal(b.profiles.length, 2); assert.equal(b.profiles[0].won, 2); assert.equal(b.profiles[1].avatar.t, 'i');
+  assert.deepEqual(b.slots, [d.profiles[1].id, null, null, null]);                 // unknown profile id is dropped
+});
+test('hostile avatars/profiles are neutralised', () => {
+  assert.deepEqual(cleanAvatar({ t: 'i', d: 'javascript:alert(1)' }), { t: 'e', i: 0 });
+  assert.deepEqual(cleanAvatar({ t: 'i', d: 'data:image/svg+xml;base64,AAAA' }), { t: 'e', i: 0 });
+  assert.deepEqual(cleanAvatar({ t: 'i', d: 'data:image/png;base64,' + 'A'.repeat(70000) }), { t: 'e', i: 0 });
+  assert.deepEqual(cleanAvatar({ t: 'e', i: AVATAR_COUNT }), { t: 'e', i: 0 });
+  assert.equal(cleanProfile({ id: '<x>', name: 'a' }), null);
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: 'id' + i + 'abc', name: 'n' + i, avatar: { t: 'e', i: i % 15 } }));
+  assert.equal(normalizeSave({ version: 1, profiles: many }).profiles.length, PROFILE_MAX);
+  assert.equal(normalizeSave({ version: 1, profiles: [many[0], many[0]] }).profiles.length, 1);
+  assert.notEqual(newProfileId(), newProfileId());
+});

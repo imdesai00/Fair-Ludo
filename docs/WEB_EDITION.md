@@ -33,6 +33,15 @@ adb install -r android/build/FairLudo.apk
 sideload; it is **not** suitable for the Play Store, and each rebuild with a new debug key cannot update an older install
 (uninstall first, or reuse your own keystore).
 
+## Layout, profiles (v1.1)
+* Board matches the classic reference layout: green top-left, yellow top-right, blue bottom-right, red bottom-left; tokens
+  travel **clockwise**. The engine geometry is untouched: the screen mapping mirrors the board left-right
+  (`src/ui/render.js`), and `test/orientation.test.js` proves clockwise travel for every seat.
+* Every player card has its own die. Stacked tokens shrink and sit inside their square (`src/ui/stack.js`, tested to stay
+  inside the square); a travelling token is never part of a stack, so nothing jumps.
+* Profiles: name + avatar (15 built-in character avatars or a photo from the gallery, cropped square with zoom/pan to
+  128x128 and stored locally). Setup quick-fills seats from saved profiles; wins/games follow the profile.
+
 ## Offline / privacy
 Only permission: `VIBRATE`. No `INTERNET` permission, a CSP of `connect-src 'none'`, and the WebView serves the bundled
 assets from a fake origin and answers every other request with 404. Saves live in the WebView's private `localStorage`

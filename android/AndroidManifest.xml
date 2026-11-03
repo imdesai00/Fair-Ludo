@@ -7,7 +7,7 @@
     <!-- The ONLY permission: haptic feedback. No INTERNET: the game cannot reach a network even if it wanted to. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <application android:label="Fair Ludo" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
-        android:hardwareAccelerated="true" android:usesCleartextTraffic="false">
+        android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:label="Fair Ludo"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
             android:screenOrientation="fullUser">

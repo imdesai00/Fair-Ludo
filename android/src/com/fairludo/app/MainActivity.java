@@ -2,6 +2,9 @@ package com.fairludo.app;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.WebChromeClient;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Vibrator;
@@ -27,7 +30,9 @@ import java.io.InputStream;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.fairludo.local";
     private WebView web;
+    private static final int PICK_IMAGE = 4711;
     private Vibrator vibrator;
+    private ValueCallback<Uri[]> filePicker;
 
     public class Bridge {
         @JavascriptInterface
@@ -73,6 +78,25 @@ public class MainActivity extends Activity {
                 return true;   // never navigate anywhere else
             }
         });
+        // <input type=file> (profile photo from the gallery) -> the system picker; no storage permission needed.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePicker != null) filePicker.onReceiveValue(null);
+                filePicker = callback;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Choose a profile picture"), PICK_IMAGE);
+                } catch (Exception e) {
+                    filePicker = null;
+                    callback.onReceiveValue(null);
+                    return false;
+                }
+                return true;
+            }
+        });
         setContentView(web);
         if (state == null) web.loadUrl("https://" + HOST + "/index.html");
         else web.restoreState(state);
@@ -95,6 +119,14 @@ public class MainActivity extends Activity {
     private WebResourceResponse notFound() {
         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", new java.util.HashMap<String, String>(),
                 new java.io.ByteArrayInputStream(new byte[0]));
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_IMAGE || filePicker == null) return;
+        filePicker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+        filePicker = null;
     }
 
     @Override

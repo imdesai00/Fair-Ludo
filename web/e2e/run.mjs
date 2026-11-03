@@ -38,11 +38,11 @@ await session({ width: 390, height: 844 }, 'phone-portrait', async (page, tag) =
   check(box.width > 330 && Math.abs(box.width - box.height) < 2, `${tag}: board is square and large (${Math.round(box.width)}px)`);
   const vp = page.viewportSize();
   const all = await page.evaluate(() => [...document.querySelectorAll('.pcard,.die,canvas.board,.topbar')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, e.className]; }));
-  check(all.every(([l, t, r, b]) => l >= -1 && t >= -1 && r <= vp.width + 1 && b <= vp.height + 1), `${tag}: everything fits inside the viewport`);
+  check(all.every(([l, t, r, b]) => l >= -1 && t >= -1 && r <= vp.width + 1 && b <= vp.height + 1), `${tag}: everything fits inside the viewport ${JSON.stringify(all.filter(([l, t, r, b]) => !(l >= -1 && t >= -1 && r <= vp.width + 1 && b <= vp.height + 1)))}`);
   // human turn: tap the die
-  await page.waitForSelector('.die.ready'); await page.locator('.die').click({ force: true });
-  await page.waitForFunction(() => document.querySelector('.die').dataset.last, null, { timeout: 5000 });
-  const rolled = await page.evaluate(() => +document.querySelector('.die').dataset.last);
+  await page.waitForSelector('.die.ready'); await page.locator('.die.ready').click({ force: true });
+  await page.waitForFunction(() => document.querySelector('.die[data-last]'), null, { timeout: 5000 });
+  const rolled = await page.evaluate(() => +document.querySelector('.die[data-last]').dataset.last);
   const lt = await page.evaluate(() => { const d = __ludo.dice.lifetime.seatFaceCounts; return d.reduce((a, b) => a + b, 0); });
   check(rolled >= 1 && rolled <= 6 && lt >= 1, `${tag}: die shows ${rolled}; fairness counter recorded ${lt}`);
   await page.waitForTimeout(400); await shot(page, 'game-rolled');
@@ -62,6 +62,47 @@ await session({ width: 390, height: 844 }, 'phone-portrait', async (page, tag) =
   await page.reload(); await page.waitForSelector('[data-screen=menu]');
   check((await page.getByRole('button', { name: /Resume game/ }).count()) === 1, `${tag}: save survives a full reload (local storage)`);
   for (const [name, label] of [['settings', '⚙ Settings'], ['stats', '📊 Stats'], ['history', '🕘 History']]) { await click(page, label); await page.waitForSelector(`[data-screen=${name}]`); await shot(page, name); await page.locator('.iconbtn').first().click(); await page.waitForSelector('[data-screen=menu]'); }
+});
+
+// ---- profiles: create, pick avatar, gallery photo with crop, quick-fill at setup, stats follow the profile
+await session({ width: 390, height: 844 }, 'profiles', async (page, tag) => {
+  await click(page, 'Profiles'); await page.waitForSelector('[data-screen=profiles]'); await shot(page, 'profiles-empty');
+  await click(page, 'New profile'); await page.waitForSelector('[data-screen=profile-edit]');
+  check((await page.locator('.av-btn').count()) === 15, `${tag}: 15 built-in avatars offered`);
+  await page.getByLabel('Profile name').fill('Asha'); await page.locator('[data-avatar="4"]').click(); await shot(page, 'profile-edit');
+  await click(page, 'Save profile'); await page.waitForSelector('[data-profile]');
+  // second profile with a gallery photo
+  await click(page, 'New profile'); await page.getByLabel('Profile name').fill('Ravi');
+  await page.setInputFiles('input[type=file]', new URL('./photo.png', import.meta.url).pathname);
+  await page.waitForSelector('[data-modal=crop]'); await page.locator('[aria-label=Zoom]').fill('1.6'); await shot(page, 'crop');
+  await click(page, 'Use this photo'); await page.waitForSelector('.avatar.big img');
+  const dim = await page.evaluate(() => new Promise((r) => { const i = document.querySelector('.avatar.big img'); const f = () => r([i.naturalWidth, i.naturalHeight, i.src.length]); i.complete ? f() : (i.onload = f); }));
+  check(dim[0] === 128 && dim[1] === 128 && dim[2] < 60000, `${tag}: gallery photo cropped to a ${dim[0]}x${dim[1]} square (${dim[2]} chars)`);
+  await click(page, 'Save profile'); await page.waitForSelector('[data-profile]'); await shot(page, 'profiles-list');
+  check((await page.locator('[data-profile]').count()) === 2, `${tag}: two profiles listed`);
+  await page.locator('.iconbtn').first().click(); await page.waitForSelector('[data-screen=menu]');
+  // setup: seats pre-filled from profiles, picker works and prevents duplicates
+  await click(page, 'Pass & Play'); await page.waitForSelector('[data-screen=setup]');
+  check((await page.locator('.slot .nm').allInnerTexts()).join('|').includes('Asha') && (await page.locator('.slot .nm').allInnerTexts()).join('|').includes('Ravi'), `${tag}: setup auto-filled with saved profiles`);
+  await page.locator('.seg button', { hasText: '3' }).click();
+  await page.locator('.slot[data-seat="1"] .btn').click(); await page.waitForSelector('[data-modal=pick]'); await shot(page, 'picker');
+  check((await page.locator('[data-modal=pick] [data-profile][disabled]').count()) === 2, `${tag}: profiles already used by the other seats are disabled`);
+  await page.locator('[data-guest]').click();
+  await page.locator('.slot[data-seat="1"] input[type=text]').fill('Guest Z'); await page.locator('.slot[data-seat="1"] input[type=text]').blur();
+  await shot(page, 'setup-profiles');
+  await click(page, 'Start game'); await page.waitForSelector('canvas.board'); await page.waitForTimeout(400); await shot(page, 'game-avatars');
+  const names = await page.locator('.pcard .nm').allInnerTexts();
+  check(names.includes('Asha') && names.includes('Ravi'), `${tag}: profile names show on the player cards (${names.join(',')})`);
+  check((await page.locator('.pcard .avatar img').count()) === 1 && (await page.locator('.pcard .avatar').count()) >= 2, `${tag}: avatars (emoji + photo) show on cards`);
+  check((await page.locator('.pcard:not(.empty) .die').count()) === 3, `${tag}: each player card has its own die`);
+  // dice sit inside each card
+  const inside = await page.evaluate(() => [...document.querySelectorAll('.pcard:not(.empty)')].every((c) => { const r = c.getBoundingClientRect(), d = c.querySelector('.die').getBoundingClientRect(); return d.left >= r.left && d.right <= r.right && d.top >= r.top && d.bottom <= r.bottom; }));
+  check(inside, `${tag}: dice are inside the player cards`);
+  // stacking: put 5 tokens of different seats on one square plus two of one seat on another, nothing may leave its square
+  await page.evaluate(() => { const m = __ludo.match, g = m.game; g.progress[0] = 5; g.progress[1] = 5; g.progress[2] = 5; g.progress[8] = 44; g.progress[9] = 44; g.progress[4] = 31; g.progress[5] = 31; g.progress[6] = 31; g.progress[7] = 31; m.syncPositions(); });
+  await page.waitForTimeout(900); await shot(page, 'stacking');
+  // win stats follow the profile
+  await page.evaluate(() => { __ludo.match.stop(); });
 });
 
 // full automatic game to the end (bots + auto-human), fast, verifying the results screen and persisted stats

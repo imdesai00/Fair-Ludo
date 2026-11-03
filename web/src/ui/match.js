@@ -6,15 +6,21 @@ import { clockSeed } from '../core/prng.js';
 import { sfx, buzz } from './audio.js';
 import { THEMES } from './theme.js';
 import { paintStatic, drawToken, toScreen, fromScreen } from './render.js';
+import { stackLayout } from './stack.js';
+import { botAvatar } from './avatars.js';
 
 const sleepReal = (ms) => new Promise((r) => setTimeout(r, ms));
 const FACE_CYCLE = [3, 5, 2, 6, 1, 4];       // fixed cosmetic tumble order, deliberately not random
 
-export const defaultMatchPlayers = (mode, count, difficulty, names) => {
+/** slots[seat] = {name, avatar, profileId} for human seats. Bots get fixed names/avatars. */
+export const defaultMatchPlayers = (mode, count, difficulty, slots) => {
   const seatsFor = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] }[count];
   const players = [null, null, null, null];
-  seatsFor.forEach((seat, i) => { players[seat] = { name: names[seat], bot: mode === 'bots' && i > 0, difficulty }; });
-  if (mode === 'bots') seatsFor.forEach((seat, i) => { if (i > 0) players[seat].name = `Bot ${i}`; });
+  seatsFor.forEach((seat, i) => {
+    const bot = mode === 'bots' && i > 0;
+    players[seat] = bot ? { name: `Bot ${i}`, bot: true, difficulty, avatar: botAvatar(i), profileId: null }
+      : { name: slots[seat].name, bot: false, difficulty, avatar: slots[seat].avatar, profileId: slots[seat].profileId || null };
+  });
   return players;
 };
 
@@ -35,7 +41,7 @@ export class MatchController {
   syncPositions() {
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
       const p = tokenPosition(s, t, this.game.getProgress(s, t));
-      this.pos[tokenSlot(s, t)] = { x: p.x, y: p.y, lift: 0, scale: 1 };
+      this.pos[tokenSlot(s, t)] = { x: p.x, y: p.y, lift: 0, dx: 0, dy: 0, sc: 1, moving: false, home: this.game.getProgress(s, t) === HOME };
     }
   }
   tween(ms, fn) {
@@ -103,17 +109,17 @@ export class MatchController {
         case 'NoLegalMove': app.ui.toast('No move', e.seat); await this.sleep(480); break;
         case 'ThreeSixesForfeit': app.ui.toast('Three sixes - turn lost', e.seat); sfx.forfeit(); await this.sleep(700); break;
         case 'TokenReleased': {
-          sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot];
+          sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot]; from.moving = true;
           await this.tween(260, (k) => { from.x += (to.x - from.x) * k; from.y += (to.y - from.y) * k; from.lift = Math.sin(k * Math.PI) * 10; });
-          from.lift = 0; break;
+          from.lift = 0; from.moving = false; break;
         }
         case 'TokenMoved': await this.walk(e.seat, e.token, e.from, e.to); break;
         case 'TokenCaptured': {
           sfx.capture(); this.shake = 1; if (human) st.captures++; const vh = this.players[e.otherSeat] && !this.players[e.otherSeat].bot; if (vh) st.timesCaptured++;
-          const slot = tokenSlot(e.otherSeat, e.otherToken), p = this.pos[slot], back = tokenPosition(e.otherSeat, e.otherToken, IN_BASE);
+          const slot = tokenSlot(e.otherSeat, e.otherToken), p = this.pos[slot]; p.moving = true; const back = tokenPosition(e.otherSeat, e.otherToken, IN_BASE);
           this.burst(p.x, p.y, THEMES[app.data.settings.theme].seats[e.otherSeat], 14);
           await this.tween(380, (k) => { p.x += (back.x - p.x) * k; p.y += (back.y - p.y) * k; p.lift = Math.sin(k * Math.PI) * 26; });
-          p.lift = 0; break;
+          p.lift = 0; p.moving = false; break;
         }
         case 'TokenReachedHome': {
           sfx.home(); if (human) st.tokensHome++; const p = this.pos[tokenSlot(e.seat, e.token)];
@@ -129,12 +135,13 @@ export class MatchController {
 
   async walk(seat, token, from, to) {
     const slot = tokenSlot(seat, token), p = this.pos[slot];
+    p.moving = true; p.home = false;
     for (let step = from + 1; step <= to; step++) {
       const a = { x: p.x, y: p.y }, b = tokenPosition(seat, token, step);
       sfx.step();
       await this.tween(110, (k) => { p.x = a.x + (b.x - a.x) * k; p.y = a.y + (b.y - a.y) * k; p.lift = Math.sin(k * Math.PI) * 9; });
     }
-    p.lift = 0;
+    p.lift = 0; p.moving = false; p.home = to === HOME;
     if (to === HOME) { /* home sound comes from the next event */ } else buzz(10);
   }
 
@@ -157,22 +164,35 @@ export class MatchController {
     const sh = this.shake > 0 ? Math.sin(this.tNow * 0.06) * this.shake * 3 : 0; this.shake = Math.max(0, this.shake - dt / 350);
     ctx.save(); ctx.translate(sh, 0); ctx.drawImage(this.staticCv, 0, 0, size, size);
     const c = size / 15, g = this.game;
-    // stack offsets for tokens sharing a square
+    // Tokens sharing a square are shrunk and spread INSIDE that square (stack.js). A token that is travelling is never part of
+    // a stack, and every token eases to its target size/offset, so nothing ever jumps from one square to another.
     const groups = new Map();
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
-      if (!this.players[s]) continue; const p = this.pos[tokenSlot(s, t)], k = `${Math.round(p.x * 4)},${Math.round(p.y * 4)}`;
-      (groups.get(k) || groups.set(k, []).get(k)).push([s, t]);
+      if (!this.players[s]) continue; const p = this.pos[tokenSlot(s, t)];
+      if (p.moving) continue;
+      const k = `${Math.round(p.x * 20)},${Math.round(p.y * 20)}`;
+      (groups.get(k) || groups.set(k, []).get(k)).push(p);
+    }
+    const ease = 1 - Math.exp(-dt / 70);
+    for (const p of this.pos) { p.tdx = 0; p.tdy = 0; p.tsc = p.home ? 0.62 : 1; }
+    for (const arr of groups.values()) {
+      if (arr.length < 2) continue;
+      const L = stackLayout(arr.length);
+      arr.forEach((p, i) => { p.tdx = L.offsets[i][0]; p.tdy = L.offsets[i][1]; p.tsc = L.scale * (p.home ? 0.9 : 1); });
     }
     const list = [];
-    for (const arr of groups.values()) arr.forEach(([s, t], i) => list.push({ s, t, i, n: arr.length }));
-    list.sort((a, b) => this.pos[tokenSlot(b.s, b.t)].y - this.pos[tokenSlot(a.s, a.t)].y);
-    for (const { s, t, i, n } of list) {
-      const p = this.pos[tokenSlot(s, t)], q = toScreen(size, p.x, p.y);
-      const off = n > 1 ? (i - (n - 1) / 2) * c * 0.3 : 0, scale = n > 1 ? 0.82 : 1;
+    for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
+      if (!this.players[s]) continue; const p = this.pos[tokenSlot(s, t)];
+      p.dx += (p.tdx - p.dx) * ease; p.dy += (p.tdy - p.dy) * ease; p.sc += (p.tsc - p.sc) * ease;
+      list.push({ s, t, p });
+    }
+    list.sort((a, b) => (a.p.dy - a.p.y) - (b.p.dy - b.p.y));
+    for (const { s, t, p } of list) {
+      const q = toScreen(size, p.x, p.y), ox = q.x + p.dx * c, oy = q.y + p.dy * c;     // stack offsets are in screen space
       const hl = s === g.currentSeat && this.highlight.includes(t);
-      if (hl) { const pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.008); ctx.beginPath(); ctx.arc(q.x + off, q.y, c * (0.62 + 0.12 * pulse), 0, 7); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill(); ctx.lineWidth = c * 0.12; ctx.strokeStyle = theme.accent; ctx.stroke(); }
+      if (hl) { const pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.008); ctx.beginPath(); ctx.arc(ox, oy, c * (0.62 + 0.12 * pulse) * p.sc, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill(); ctx.lineWidth = c * 0.1; ctx.strokeStyle = theme.accent; ctx.stroke(); }
       const bob = hl ? Math.abs(Math.sin(this.tNow * 0.008)) * c * 0.18 : 0;
-      drawToken(ctx, q.x + off, q.y, c * 0.36, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, scale);
+      drawToken(ctx, ox, oy, c * 0.36, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc);
     }
     this.fx = this.fx.filter((f) => f.life > 0);
     for (const f of this.fx) {
