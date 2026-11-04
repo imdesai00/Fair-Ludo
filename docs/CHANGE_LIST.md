@@ -34,7 +34,10 @@ Status key: [ ] to do, [-] decided not to do.
 - [x] E2. Fix the **"made for an older version of Android" install warning** by raising the target SDK (needs a newer Android platform jar; will try Maven Central and report if it is blocked).
 
 ## F. Owner's fix list (from testing)
-1. Replace capture with killed everywhere (same as B1).
+1. [x] Replace capture with killed everywhere (done in 1.1.0).
+2. [ ] **Progress bar: 100% only when all 4 coins are at the final home.** (Likely cause: the percentage is rounded, so 3 coins home + 1 on the last square already shows 100%. Show at most 99% until all four are home.)
+3. [ ] **Fix the blur effects** (glass / progressive blur). The owner will give more details later; ask before changing.
+4. [ ] **Platform note:** the tablet runs **Android 16**, not Android 14. The APK currently targets API 34. Clarify with the owner whether the install warning is gone, and whether he wants the target raised to Android 16 (API 36). Caution: on large screens an app targeting API 36 can no longer lock its orientation to portrait, so the portrait lock would need a different solution.
 *(more items to be added after testing)*
 
 ## G. Reminders for later
