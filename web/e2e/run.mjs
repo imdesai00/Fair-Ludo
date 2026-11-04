@@ -105,6 +105,9 @@ await session(PAD, 'tablet', async (page, tag) => {
   const rolled = await page.evaluate(() => +document.querySelector('.die[data-last]').dataset.last);
   const rec = await page.evaluate(() => { const r = __ludo.dice.lifetime; return Object.entries(r).map(([k, v]) => [k, v.faces.reduce((a, b) => a + b, 0) + v.restricted.reduce((a, b) => a + b, 0)]); });
   check(rolled >= 1 && rolled <= 6 && rec.some(([, n]) => n >= 1), `${tag}: die shows ${rolled}; roll recorded per player ${JSON.stringify(rec.filter(([, n]) => n))}`);
+  const pips = await page.evaluate(() => { const d = document.querySelector('.die[data-last]'); return { value: +d.dataset.last, shown: d.querySelectorAll('i.p').length, sizes: [...d.querySelectorAll('i.p')].map((i) => Math.round(i.getBoundingClientRect().width)) }; });
+  check(pips.shown === pips.value && pips.sizes.every((w) => w >= 10), `${tag}: the rolled number is visible on the die (${pips.value} -> ${pips.shown} pips, ${pips.sizes[0]}px wide)`);
+  await shot(page, 'die-rolled');
   await page.waitForTimeout(600);
   const pct = await page.evaluate(() => [...document.querySelectorAll('.gp:not(.empty) .pct')].map((e) => e.textContent));
   check(pct.every((t) => /^\d+%$/.test(t)), `${tag}: route progress shown as % (${pct.join(',')})`);
@@ -188,6 +191,45 @@ await session({ width: 390, height: 844 }, 'phone', async (page, tag) => {
   await click(page, 'New Match'); await click(page, 'Start game'); await page.waitForSelector('canvas.board'); await page.waitForTimeout(800); await shot(page, 'game-phone');
   check(await fits(page), `${tag}: game fits a 390x844 phone`);
 }, '', 2.75, 'light');
+
+
+// ---------------------------------------------------------------- layout sweep: every screen, plain and inside the pause dialog, tablet + phone
+const SEED = () => {
+  const a = __ludo, e = () => ({ played: 5, wins: 2, ranks: [2, 1, 1, 1], captures: 6, timesCaptured: 3, tokensHome: 12, recent: [1, 3, 2, 4, 1] });
+  a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }, { id: 'raj1', name: 'Aditya Kumar', avatar: { t: 'e', i: 3 } }, { id: 'sam1', name: 'Samantha', avatar: { t: 'e', i: 5 } }, { id: 'lee1', name: 'Leelavathi', avatar: { t: 'e', i: 8 } });
+  for (const id of ['ann1', 'raj1', 'sam1', 'lee1', 'bot1', 'bot2', 'bot3']) { a.data.stats[id] = e(); a.data.dice[id] = { faces: [20, 22, 18, 19, 21, 17], restricted: [1, 0, 1, 0, 1], longestGap: 13, currentGap: 2 }; }
+  a.data.matchups['ann1>bot1'] = 3; a.data.matchups['bot1>ann1'] = 2;
+  a.data.history.push({ at: Date.now(), ranking: [{ id: 'ann1', name: 'Manthan', bot: false, seat: 1, captures: 4 }, { id: 'bot1', name: 'Bot 1', bot: true, seat: 2, captures: 2 }, { id: 'raj1', name: 'Aditya Kumar', bot: false, seat: 3, captures: 1 }, { id: 'bot2', name: 'Bot 2', bot: true, seat: 4, captures: 0 }] });
+  a.dice.session.ann1 = JSON.parse(JSON.stringify(a.data.dice.ann1)); a.data.setup = [{ kind: 'human', profileId: 'ann1' }, { kind: 'human', profileId: 'raj1' }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }];
+};
+const overflow = (page) => page.evaluate(() => {
+  const bad = [], vw = innerWidth;
+  if (document.documentElement.scrollWidth > vw + 1) bad.push('page scrolls sideways');
+  const skip = (el) => el.closest('.chips.scroll');
+  for (const el of document.querySelectorAll('.screen,.body,.card,.surface,.modal .card,.seatcard,.gp,.tile,.hero')) { if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'auto' && !skip(el)) bad.push(`${el.className.slice(0, 30)} overflows (${el.scrollWidth}>${el.clientWidth})`); }
+  for (const el of document.querySelectorAll('.screen *,.modal *,.game *')) { if (skip(el)) continue; const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > vw + 1 || r.left < -1) && getComputedStyle(el).position !== 'fixed') { bad.push(`${el.tagName}.${String(el.className).slice(0, 24)} outside screen (${Math.round(r.left)}..${Math.round(r.right)})`); break; } }
+  const card = document.querySelector('.modal .card'); if (card) { const cr = card.getBoundingClientRect(); for (const el of card.querySelectorAll('*')) { if (el.closest('.chips.scroll')) continue; const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > cr.right + 1 || r.left < cr.left - 1)) { bad.push(`${el.tagName}.${String(el.className).slice(0, 24)} sticks out of the dialog`); break; } } }
+  for (const [sel, what] of [['.avatar', 'avatar'], ['.pbar', 'progress bar'], ['.swatch', 'theme swatch'], ['.ring svg,.ringcard svg', 'ring chart']]) for (const el of document.querySelectorAll(sel)) { const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) { bad.push(`${what} has no size`); break; } }
+  for (const d of document.querySelectorAll('.die')) { const v = +d.dataset.value; if (v && d.querySelectorAll('i.p').length !== v) bad.push('die pips missing'); if (v) for (const i of d.querySelectorAll('i.p')) if (i.getBoundingClientRect().width < 6) { bad.push('die pip invisible'); break; } }
+  return bad;
+});
+for (const [vp, label, scale] of [[PAD, 'tablet', 2.67], [{ width: 390, height: 844 }, 'phone', 2.75], [{ width: 360, height: 640 }, 'small-phone', 2]]) {
+  await session(vp, `sweep-${label}`, async (page, tag) => {
+    await page.evaluate(SEED); await page.evaluate(() => __ludo.nav.home());
+    const screens = [['home', () => __ludo.nav.home()], ['setup', () => __ludo.nav.setup()], ['profiles', () => __ludo.nav.profiles(__ludo.nav.home)], ['profile-edit', () => __ludo.nav.profileEdit(__ludo.data.profiles[0], __ludo.nav.home)], ['bot-edit', () => __ludo.nav.profileEdit(__ludo.data.bots[0], __ludo.nav.home, true)],
+      ['stats', () => __ludo.nav.stats(__ludo.nav.home)], ['fairness', () => __ludo.nav.fairness(__ludo.nav.home)], ['appearance', () => __ludo.nav.appearance(__ludo.nav.home)], ['sound', () => __ludo.nav.soundFeedback(__ludo.nav.home)], ['settings', () => __ludo.nav.settings(__ludo.nav.home)], ['history', () => __ludo.nav.history()]];
+    for (const [name, fn] of screens) { await page.evaluate(fn); await page.waitForTimeout(120); const bad = await overflow(page); check(bad.length === 0, `${tag}: ${name} lays out cleanly ${bad.join('; ')}`); if (label === 'tablet') await shot(page, `sweep-${name}`); }
+    for (const t of ['light', 'dark']) for (let th = 0; th < 6; th += 5) { await page.evaluate(([t2, th2]) => { const s = __ludo.data.settings; s.appearance = t2; s.theme = th2; s.glass.mode = 'liquid'; __ludo.applySettings(); __ludo.nav.stats(__ludo.nav.home); }, [t, th]); await page.waitForTimeout(100); const bad = await overflow(page); check(bad.length === 0, `${tag}: stats in ${t}/theme ${th}/liquid glass lays out cleanly ${bad.join('; ')}`); }
+    await page.evaluate(() => { __ludo.nav.setup(); }); await page.getByRole('button', { name: 'Start game' }).click(); await page.waitForSelector('canvas.board'); await page.waitForSelector('.die.ready'); await page.locator('.die.ready').click({ force: true });
+    await page.waitForFunction(() => document.querySelector('.die[data-last]'), null, { timeout: 5000 }); await page.waitForTimeout(500);
+    let bad = await overflow(page); check(bad.length === 0, `${tag}: game screen after a roll lays out cleanly ${bad.join('; ')}`);
+    for (const [name, open] of [['fairness', 'Dice Fairness'], ['sound', 'Sound & Feedback'], ['appearance', 'Themes']]) {
+      await page.getByLabel('Pause').click(); await page.waitForSelector('[data-modal=pause]'); await page.getByRole('button', { name: open }).click(); await page.waitForTimeout(200);
+      bad = await overflow(page); check(bad.length === 0, `${tag}: ${name} inside the pause dialog lays out cleanly ${bad.join('; ')}`); if (label === 'tablet') await shot(page, `pause-${name}`);
+      await page.locator('.modal .head .iconbtn').first().click(); await page.waitForSelector('[data-modal=pause] h2'); await page.getByRole('button', { name: 'Resume' }).click(); await page.waitForTimeout(150);
+    }
+  }, '', scale, 'dark');
+}
 
 await browser.close(); server.close();
 console.log(failures ? `${failures} FAILED` : 'ALL E2E PASSED'); process.exit(failures ? 1 : 0);
