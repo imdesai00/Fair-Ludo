@@ -10,7 +10,7 @@ export const HISTORY_MAX = 30;
 export const PROFILE_MAX = 12;
 export const AVATAR_COUNT = 15;
 export const THEME_COUNT = 6;
-const IMG_MAX = 60000;      // chars of data URL kept per custom photo (the UI downsizes to 128x128 first)
+const IMG_MAX = 150000;     // chars of data URL kept per custom photo (the UI downsizes to 256x256 first)
 
 export const cleanName = (s, fallback) => {
   const t = String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
@@ -38,10 +38,18 @@ export const defaultGlass = () => ({ mode: 'frosted', blur: 18, transparency: 55
 export const APPEARANCES = ['system', 'light', 'dark'];
 export const GLASS_MODES = ['none', 'frosted', 'liquid'];
 
+export const SOUND_EVENTS = ['click', 'roll', 'six', 'step', 'release', 'kill', 'killedLand', 'home', 'finish', 'win', 'noMove', 'restricted', 'turn'];
+export const VARIANT_COUNT = 4;
+
+export const defaultSettings = () => ({
+  gameSound: true, gameVolume: 80, music: false, musicVolume: 40, variants: {},        // variants[event] = 0..3 (built-in sound style)
+  theme: 0, appearance: 'system', glass: defaultGlass(),
+});
+
 export function defaultSave() {
   return {
     version: 2,
-    settings: { sound: true, haptics: true, reduceMotion: false, botSpeed: 1, theme: 0, appearance: 'system', glass: defaultGlass() },
+    settings: defaultSettings(),
     profiles: [],
     bots: BOT_IDS.map((id, i) => ({ id, name: `Bot ${i + 1}`, avatar: { t: 'e', i: DEFAULT_BOT_AVATARS[i] } })),
     stats: Object.fromEntries(BOT_IDS.map((id) => [id, emptyStats()])),
@@ -60,8 +68,8 @@ export function normalizeSave(raw) {
   if (!raw || typeof raw !== 'object' || raw.version !== 2) return d;
   const s = raw.settings || {}, g = s.glass || {}, dg = defaultGlass();
   d.settings = {
-    sound: s.sound !== false, haptics: s.haptics !== false, reduceMotion: s.reduceMotion === true,
-    botSpeed: [0, 1, 2].includes(s.botSpeed) ? s.botSpeed : 1,
+    gameSound: s.gameSound !== false, gameVolume: clampInt(s.gameVolume, 0, 100, 80), music: s.music === true, musicVolume: clampInt(s.musicVolume, 0, 100, 40),
+    variants: Object.fromEntries(SOUND_EVENTS.map((e) => [e, Number.isInteger(s.variants && s.variants[e]) && s.variants[e] >= 0 && s.variants[e] < VARIANT_COUNT ? s.variants[e] : 0])),
     theme: Number.isInteger(s.theme) && s.theme >= 0 && s.theme < THEME_COUNT ? s.theme : 0,
     appearance: APPEARANCES.includes(s.appearance) ? s.appearance : 'system',
     glass: { mode: GLASS_MODES.includes(g.mode) ? g.mode : dg.mode, blur: clampInt(g.blur, 0, 40, dg.blur), transparency: clampInt(g.transparency, 10, 90, dg.transparency),

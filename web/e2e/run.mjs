@@ -19,6 +19,7 @@ const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (
 const PAD = { width: 800, height: 1200 };            // CSS pixels of a 3:2 portrait tablet; deviceScaleFactor 2.67 = 2136 x 3200 physical pixels
 
 async function session(viewport, tag, fn, query = '', scale = 2.67, colorScheme = 'dark') {
+  if (process.env.ONLY && !tag.startsWith(process.env.ONLY)) return;
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: scale, hasTouch: true, isMobile: true, colorScheme });
   const page = await ctx.newPage(); const errors = [], external = [];
   page.on('pageerror', (e) => errors.push(String(e))); page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -65,7 +66,7 @@ await session(PAD, 'tablet', async (page, tag) => {
   check(sq[0] === sq[1] && parseFloat(sq[2]) > 0 && parseFloat(sq[2]) < sq[0] / 2, `${tag}: avatars are squircles, not circles (${sq[2]})`);
   await back(page); await page.waitForSelector('[data-screen=profiles]'); await shot(page, 'profiles');
   const dim = await page.evaluate(() => { const i = document.querySelectorAll('[data-profile] .avatar img')[0]; return i ? [i.naturalWidth, i.src.length] : null; });
-  check(dim && dim[0] === 128 && dim[1] < 60000, `${tag}: gallery photo stored as a 128px square (${dim && dim[1]} chars)`);
+  check(dim && dim[0] === 256 && dim[1] < 150000, `${tag}: gallery photo stored as a sharp 256px square (${dim && dim[1]} chars)`);
   // bots editable, not deletable
   await page.locator('[data-profile=bot2]').click(); await page.waitForSelector('[data-screen=profile-edit]');
   check((await page.getByRole('button', { name: 'Delete' }).count()) === 0, `${tag}: bot profile has no delete button`);
@@ -105,8 +106,10 @@ await session(PAD, 'tablet', async (page, tag) => {
   const rolled = await page.evaluate(() => +document.querySelector('.die[data-last]').dataset.last);
   const rec = await page.evaluate(() => { const r = __ludo.dice.lifetime; return Object.entries(r).map(([k, v]) => [k, v.faces.reduce((a, b) => a + b, 0) + v.restricted.reduce((a, b) => a + b, 0)]); });
   check(rolled >= 1 && rolled <= 6 && rec.some(([, n]) => n >= 1), `${tag}: die shows ${rolled}; roll recorded per player ${JSON.stringify(rec.filter(([, n]) => n))}`);
-  const pips = await page.evaluate(() => { const d = document.querySelector('.die[data-last]'); return { value: +d.dataset.last, shown: d.querySelectorAll('i.p').length, sizes: [...d.querySelectorAll('i.p')].map((i) => Math.round(i.getBoundingClientRect().width)) }; });
-  check(pips.shown === pips.value && pips.sizes.every((w) => w >= 10), `${tag}: the rolled number is visible on the die (${pips.value} -> ${pips.shown} pips, ${pips.sizes[0]}px wide)`);
+  const pips = await page.evaluate(() => { const d = document.querySelector('.die[data-last]'); const v = +d.dataset.last; const f = d.querySelector(`.dface[data-face="${v}"]`); const cube = d.querySelector('.cube'); return { value: v, shown: f.querySelectorAll('i.p').length, sizes: [...f.querySelectorAll('i.p')].map((i) => i.offsetWidth), tf: cube.style.transform }; });
+  check(pips.shown === pips.value && pips.sizes.every((w) => w >= 9), `${tag}: the rolled number is on the die's face (${pips.value} -> ${pips.shown} pips, ${pips.sizes[0]}px wide)`);
+  const facing = await page.evaluate(() => { const d = document.querySelector('.die[data-last]'), v = +d.dataset.last, m = /rotateX\((-?[\d.]+)deg\) rotateY\((-?[\d.]+)deg\)/.exec(d.querySelector('.cube').style.transform); const want = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] }[v]; const mod = (x) => ((x % 360) + 360) % 360; return { ok: mod(+m[1]) === mod(want[0]) && mod(+m[2]) === mod(want[1]), x: +m[1], y: +m[2] }; });
+  check(facing.ok, `${tag}: the 3D cube ends turned so the rolled face points at the player (rotateX ${facing.x}, rotateY ${facing.y})`);
   await shot(page, 'die-rolled');
   await page.waitForTimeout(600);
   const pct = await page.evaluate(() => [...document.querySelectorAll('.gp:not(.empty) .pct')].map((e) => e.textContent));
@@ -193,6 +196,100 @@ await session({ width: 390, height: 844 }, 'phone', async (page, tag) => {
 }, '', 2.75, 'light');
 
 
+// ---------------------------------------------------------------- settings + sound manager + music
+const SND = (n) => new URL(`./sounds/${n}`, import.meta.url).pathname;
+await session(PAD, 'sound', async (page, tag) => {
+  await page.evaluate(() => { __ludo.data.settings.glass.mode = 'none'; __ludo.applySettings(); });
+  await click(page, 'Settings'); await page.waitForSelector('[data-screen=settings]');
+  const st = await page.locator('[data-screen=settings]').innerText();
+  check(!/Bot speed|Reduce motion|Vibration/i.test(st), `${tag}: no bot-speed / reduce-motion / vibration options in Settings`);
+  await back(page); await click(page, 'Sound & Feedback'); await page.waitForSelector('[data-screen=sound]');
+  const t0 = await page.locator('[data-screen=sound]').innerText();
+  check(!/Vibration/i.test(t0) && /Game sound/.test(t0) && /Music/.test(t0), `${tag}: Sound & Feedback has Game sound and Music, no vibration`);
+  check((await page.locator('details.evcard').count()) === 13, `${tag}: 13 sound slots (every action)`);
+  check((await page.getByLabel('Game volume').count()) === 1 && (await page.getByLabel('Music volume').count()) === 0, `${tag}: game volume slider shown, music volume hidden while music is off`);
+  const defaults = await page.evaluate(() => ({ s: __ludo.data.settings, lv: __ludo.audioDebug.levels() }));
+  check(defaults.s.gameSound === true && defaults.s.gameVolume === 80 && defaults.s.music === false && defaults.s.musicVolume === 40, `${tag}: defaults: game sound on 80%, music off 40%`);
+  // volume + on/off really change the audio level
+  await page.evaluate(() => window.__ludo.audioDebug && 0); await page.getByLabel('Game volume').fill('30');
+  check(Math.abs((await page.evaluate(() => __ludo.audioDebug.levels().game)) - 0.3) < 0.01, `${tag}: game volume slider sets the level (0.3)`);
+  await page.getByRole('switch', { name: /Game sound/ }).click();
+  check((await page.evaluate(() => __ludo.audioDebug.levels().game)) === 0 && (await page.getByLabel('Game volume').count()) === 0, `${tag}: game sound off mutes and hides the slider`);
+  await page.getByRole('switch', { name: /Game sound/ }).click(); await page.getByLabel('Game volume').fill('80');
+  // music
+  await page.getByRole('switch', { name: /Music/ }).click(); await page.getByLabel('Music volume').waitFor();
+  await page.waitForFunction(() => __ludo.audioDebug.musicPlaying(), null, { timeout: 15000 });
+  check(true, `${tag}: music starts when switched on`);
+  await page.getByLabel('Music volume').fill('60'); check(Math.abs((await page.evaluate(() => __ludo.audioDebug.levels().music)) - 0.6) < 0.01, `${tag}: music volume slider sets the level`);
+  await page.getByRole('switch', { name: /Music/ }).click(); check(!(await page.evaluate(() => __ludo.audioDebug.musicPlaying())), `${tag}: music stops when switched off`);
+  const an = await page.evaluate(() => __ludo.audioDebug.analyseMusic());
+  check(an.seconds === 24 && an.peak > 0.2 && an.peak <= 0.95 && an.rms > 0.02 && an.seam < an.maxStep * 4 + 0.01, `${tag}: built-in music is a 24 s loop, audible, not clipping, seamless (peak ${an.peak.toFixed(2)}, rms ${an.rms.toFixed(3)}, seam ${an.seam.toExponential(1)} vs max step ${an.maxStep.toExponential(1)})`);
+
+  // built-in variants: four styles per event, chosen in the app
+  const killCard = page.locator('details.evcard[data-event=kill]'); await killCard.locator('summary').click();
+  check((await killCard.locator('[data-variant]').count()) === 4, `${tag}: four built-in sound styles for each event`);
+  await killCard.locator('[data-variant="3"]').click();
+  await page.evaluate(() => { __ludo.audioDebug.trace.length = 0; }); await killCard.getByRole('button', { name: 'Play', exact: true }).click();
+  const tr1 = (await page.evaluate(() => __ludo.audioDebug.trace.slice())).filter((t) => t.event === 'kill');
+  check(tr1.length === 1 && tr1[0].kind === 'builtin' && tr1[0].variant === 3 && (await page.evaluate(() => __ludo.data.settings.variants.kill)) === 3, `${tag}: the chosen built-in style plays for Kill and is remembered`);
+  // custom sounds: add several, random without repeats, built-in stops
+  await killCard.locator('input[type=file]').setInputFiles([SND('beep1.wav'), SND('beep2.wav'), SND('beep3.wav')]);
+  await page.waitForFunction(() => /3 of your sounds/.test(document.querySelector('details.evcard[data-event=kill]').innerText), null, { timeout: 15000 });
+  check((await killCard.locator('[data-clip]').count()) === 3 && (await killCard.locator('[data-variant]').count()) === 0, `${tag}: 3 custom sounds added; the built-in style picker is replaced by the custom list`);
+  await page.evaluate(() => { __ludo.audioDebug.trace.length = 0; });
+  for (let i = 0; i < 60; i++) await killCard.getByRole('button', { name: 'Play', exact: true }).click();
+  const tr2 = (await page.evaluate(() => __ludo.audioDebug.trace.slice())).filter((t) => t.event === 'kill');
+  const ids = tr2.map((t) => t.id);
+  check(tr2.length === 60 && tr2.every((t) => t.kind === 'custom') && new Set(ids).size === 3 && ids.every((x, i) => i === 0 || x !== ids[i - 1]), `${tag}: only custom sounds play, picked at random (all 3 used), never the same twice in a row`);
+  // limits / bad files
+  await killCard.locator('input[type=file]').setInputFiles([SND('long.wav'), SND('notaudio.txt')]);
+  await page.waitForSelector('.problem'); const prob = await page.locator('.problem').innerText();
+  check(/longer than 5 seconds/.test(prob) && /not a playable audio file/.test(prob), `${tag}: a 6 s clip and a non-audio file are refused with a clear message`);
+  await page.locator('details.evcard[data-event=kill]').locator('input[type=file]').setInputFiles([SND('beep1.wav'), SND('beep2.wav'), SND('beep3.wav'), SND('beep1.wav'), SND('beep2.wav'), SND('beep3.wav')]);
+  await page.waitForFunction(() => document.querySelectorAll('details.evcard[data-event=kill] [data-clip]').length === 8, null, { timeout: 15000 });
+  await page.locator('details.evcard[data-event=kill]').locator('input[type=file]').count().then(() => {});
+  check((await page.locator('details.evcard[data-event=kill]').innerText()).includes('Limit of 8'), `${tag}: limit of 8 sounds per event enforced`);
+  // persists across a restart; delete restores the built-in sound
+  await page.reload(); await page.waitForSelector('[data-screen=menu]'); await click(page, 'Sound & Feedback'); await page.waitForSelector('[data-screen=sound]');
+  await page.locator('details.evcard[data-event=kill] summary').click();
+  check((await page.locator('details.evcard[data-event=kill] [data-clip]').count()) === 8, `${tag}: custom sounds survive an app restart`);
+  for (let n = await page.locator('details.evcard[data-event=kill] [data-clip]').count(); n > 0; n--) { await page.locator('details.evcard[data-event=kill] [data-clip]').first().getByRole('button', { name: /Delete/ }).click(); await page.waitForFunction((k) => document.querySelectorAll('details.evcard[data-event=kill] [data-clip]').length === k, n - 1, { timeout: 10000 }); }
+  await page.evaluate(() => { __ludo.audioDebug.trace.length = 0; }); await page.locator('details.evcard[data-event=kill]').getByRole('button', { name: 'Play', exact: true }).click();
+  const tr3 = (await page.evaluate(() => __ludo.audioDebug.trace.slice())).filter((t) => t.event === 'kill');
+  check(tr3.length === 1 && tr3[0].kind === 'builtin' && tr3[0].variant === 3, `${tag}: with all custom sounds removed the chosen built-in style plays again`);
+  // events used by the game (including bots' moves) go through the sound system
+  await page.evaluate(() => { __ludo.data.setup = [{ kind: 'human', profileId: null }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }]; });
+  check(await page.getByLabel('Add sounds for Killed token lands in its yard').count() === 1 && await page.getByLabel('Add sounds for Turn change').count() === 1, `${tag}: every action has its own slot`);
+}, '?e2e=1');
+
+
+// ---------------------------------------------------------------- the killed-token animation: reverse path, then the yard
+await session(PAD, 'kill-animation', async (page, tag) => {
+  await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.setup[0].profileId = 'ann1'; a.nav.startMatch(); });
+  await page.waitForSelector('canvas.board');
+  const res = await page.evaluate(() => new Promise((resolve) => {
+    const m = __ludo.match, G = __ludo.geometry, seat = 3, token = 1, from = 24, slot = seat * 4 + token;
+    const start = G.tokenPosition(seat, token, from); m.pos[slot].x = start.x; m.pos[slot].y = start.y;
+    const samples = []; const t0 = performance.now(); let seen = false;
+    const tick = () => { const p = m.pos[slot]; samples.push([p.x, p.y, p.lift, p.moving]); if (p.moving) seen = true; if ((!seen && performance.now() - t0 < 4000) || p.moving) requestAnimationFrame(tick); else finish(); };
+    const finish = () => {
+      const path = []; for (let s = from; s >= 0; s--) path.push(G.tokenPosition(seat, token, s)); const yard = G.tokenPosition(seat, token, -1);
+      const nearest = (x, y) => { let best = 0, bd = 1e9; path.forEach((q, i) => { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = i; } }); return [best, bd]; };
+      const idx = samples.filter((s) => s[3]).map((s) => nearest(s[0], s[1])).filter(([, d]) => d < 0.4).map(([i]) => i);       // on-path samples (the slide into the yard is checked separately)
+      const last = samples[samples.length - 1];
+      resolve({ dur: performance.now() - t0, n: idx.length, first: idx[0], last: idx[idx.length - 1], monotonic: idx.every((v, i) => i === 0 || v >= idx[i - 1] - 1), visited: new Set(idx).size, steps: path.length, endsInYard: Math.hypot(last[0] - yard.x, last[1] - yard.y) < 0.05, notMoving: !last[3], maxLift: Math.max(...samples.map((s) => s[2])), trace: __ludo.audioDebug.trace.map((t) => t.event) });
+    };
+    __ludo.audioDebug.trace.length = 0; requestAnimationFrame(tick);
+    m.killBatch([{ kind: 'TokenCaptured', seat: 2, token: 0, from, to: -1, otherSeat: seat, otherToken: token, value: 0 }]);
+  }));
+  check(res.monotonic && res.first <= 3 && res.last >= res.steps - 6 && res.visited >= 8, `${tag}: the killed token walks back along its own path (visited ${res.visited} of ${res.steps} squares, always moving backwards)`);
+  check(res.endsInYard && res.notMoving, `${tag}: and finishes in its yard`);
+  check(res.dur < 2300 && res.dur > 700, `${tag}: the whole trip takes ${Math.round(res.dur)} ms (cap 1.4 s + kill pause)`);
+  check(res.maxLift > 3, `${tag}: it hops smoothly (lift ${res.maxLift.toFixed(1)})`);
+  check(['kill', 'killedLand'].every((e) => res.trace.includes(e)) && res.trace.indexOf('kill') < res.trace.indexOf('killedLand'), `${tag}: kill sound first, then the landing sound (${res.trace})`);
+  await shot(page, 'kill-done');
+}, '?e2e=real');
+
 // ---------------------------------------------------------------- layout sweep: every screen, plain and inside the pause dialog, tablet + phone
 const SEED = () => {
   const a = __ludo, e = () => ({ played: 5, wins: 2, ranks: [2, 1, 1, 1], captures: 6, timesCaptured: 3, tokensHome: 12, recent: [1, 3, 2, 4, 1] });
@@ -210,7 +307,7 @@ const overflow = (page) => page.evaluate(() => {
   for (const el of document.querySelectorAll('.screen *,.modal *,.game *')) { if (skip(el)) continue; const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > vw + 1 || r.left < -1) && getComputedStyle(el).position !== 'fixed') { bad.push(`${el.tagName}.${String(el.className).slice(0, 24)} outside screen (${Math.round(r.left)}..${Math.round(r.right)})`); break; } }
   const card = document.querySelector('.modal .card'); if (card) { const cr = card.getBoundingClientRect(); for (const el of card.querySelectorAll('*')) { if (el.closest('.chips.scroll')) continue; const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > cr.right + 1 || r.left < cr.left - 1)) { bad.push(`${el.tagName}.${String(el.className).slice(0, 24)} sticks out of the dialog`); break; } } }
   for (const [sel, what] of [['.avatar', 'avatar'], ['.pbar', 'progress bar'], ['.swatch', 'theme swatch'], ['.ring svg,.ringcard svg', 'ring chart']]) for (const el of document.querySelectorAll(sel)) { const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) { bad.push(`${what} has no size`); break; } }
-  for (const d of document.querySelectorAll('.die')) { const v = +d.dataset.value; if (v && d.querySelectorAll('i.p').length !== v) bad.push('die pips missing'); if (v) for (const i of d.querySelectorAll('i.p')) if (i.getBoundingClientRect().width < 6) { bad.push('die pip invisible'); break; } }
+  for (const d of document.querySelectorAll('.die')) { const v = +d.dataset.value; if (!v) continue; const f = d.querySelector(`.dface[data-face="${v}"]`); if (f.querySelectorAll('i.p').length !== v) bad.push('die pips missing'); for (const i of f.querySelectorAll('i.p')) if (i.offsetWidth < 6) { bad.push('die pip invisible'); break; } }
   return bad;
 });
 for (const [vp, label, scale] of [[PAD, 'tablet', 2.67], [{ width: 390, height: 844 }, 'phone', 2.75], [{ width: 360, height: 640 }, 'small-phone', 2]]) {

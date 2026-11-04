@@ -33,9 +33,9 @@ export function cropPhoto(file, onDone, onError) {
         h('div', { class: 'hintline' }, 'Drag the photo to position it. Use the slider to zoom.'),
         slider('Zoom', 1, 4, 0.02, 1, (v) => `${v.toFixed(1)}×`, (v) => { st.zoom = v; redraw(); }),
         btn('Use this photo', () => {
-          const out = document.createElement('canvas'); out.width = out.height = 128; paint(out, 128);
+          const out = document.createElement('canvas'); out.width = out.height = 256; paint(out, 256);
           let url = out.toDataURL('image/webp', 0.85); if (!url.startsWith('data:image/webp')) url = out.toDataURL('image/jpeg', 0.85);
-          if (url.length > 55000) url = out.toDataURL('image/jpeg', 0.6);
+          if (url.length > 140000) url = out.toDataURL("image/jpeg", 0.6);
           modal.remove(); onDone(cleanAvatar({ t: 'i', d: url }));
         }, 'primary'), btn('Cancel', () => modal.remove(), 'alt'));
       const modal = h('div', { class: 'modal', 'data-modal': 'crop' }, card); document.body.append(modal); redraw();

@@ -2,7 +2,8 @@
 import { h, btn, iconBtn, icon, seg, toggle, slider, progressBlur } from './dom.js';
 import { avatarEl, AVATARS } from './avatars.js';
 import { cropPhoto } from './crop.js';
-import { sfx, hasPackedSound, audio } from './audio.js';
+import { sfx, EVENTS, VARIANTS, play, synth, playClip, configure, context, forgetBuffer } from './audio.js';
+import { library, MAX_PER_EVENT, MAX_SECONDS } from './soundlib.js';
 import { THEMES, SEAT_COLORS, applyTheme } from './theme.js';
 import { SEAT_INFO, engineSeatForNo } from '../core/seats.js';
 import { LudoGame } from '../core/rules.js';
@@ -155,16 +156,39 @@ export function appearance(app, onBack) {
 }
 
 // ------------------------------------------------------------------ sound & feedback
-const SOUND_EVENTS = [['roll', 'Dice roll'], ['six', 'Six'], ['step', 'Token step'], ['release', 'Token out'], ['capture', 'Capture'], ['home', 'Token home'], ['finish', 'Player finished'], ['win', 'Victory'], ['noMove', 'No move'], ['restricted', 'Two sixes in a row']];
 export function soundFeedback(app, onBack) {
-  const s = app.data.settings;
-  const render = () => app.show(screen(app, 'sound', 'Sound & Feedback', onBack,
-    h('div', { class: 'card surface' },
-      toggle('Sound effects', 'Dice, moves, captures, victory', s.sound, (v) => { s.sound = v; audio.enabled = v; app.persist(); render(); }),
-      toggle('Vibration', 'Haptic feedback on roll, capture and home', s.haptics, (v) => { s.haptics = v; audio.haptics = v; app.persist(); render(); })),
-    h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Test the sounds'),
-      h('div', { class: 'chips' }, SOUND_EVENTS.map(([e, label]) => h('button', { class: 'chip-btn', onclick: () => { audio.enabled = s.sound; sfx[e](3); } }, label, hasPackedSound(e) ? h('i', { class: 'dot-custom', title: 'custom sound' }) : null))),
-      h('small', { class: 'hintline' }, 'Want funny sounds? Put a file named after the event (for example capture.mp3) into web/assets/sfx and rebuild. It replaces the built-in sound for that event.'))));
+  const st = app.data.settings, open = new Set(app.soundOpen || []);
+  let problem = '';
+  const save = () => { app.persist(); configure(st); };
+  const render = () => {
+    app.soundOpen = [...open];
+    const events = EVENTS.map((ev) => {
+      const clips = library.clips(ev.id), custom = clips.length > 0, variant = st.variants[ev.id] || 0;
+      const file = h('input', { type: 'file', accept: 'audio/*', multiple: true, style: 'display:none', 'aria-label': `Add sounds for ${ev.label}`,
+        onchange: async (e) => {
+          const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+          const c = context(); problem = '';
+          const res = await library.add(ev.id, files, async (buf) => { const b = await c.decodeAudioData(buf); return b.duration; });
+          problem = res.errors.join('  '); open.add(ev.id); render();
+        } });
+      return h('details', { class: 'card surface evcard', 'data-event': ev.id, open: open.has(ev.id), ontoggle: (e) => { e.target.open ? open.add(ev.id) : open.delete(ev.id); } },
+        h('summary', {}, h('span', { class: 'grow' }, h('b', {}, ev.label), h('small', {}, custom ? `${clips.length} of your sound${clips.length === 1 ? '' : 's'} (random)` : `Built-in: ${VARIANTS[variant]}`)), icon('sound')),
+        custom ? h('div', { class: 'note' }, 'Your sounds play for this event. The built-in sound is off.') : h('div', { class: 'seg' }, VARIANTS.map((vn, i) => h('button', { class: variant === i ? 'on' : '', 'data-variant': i, onclick: () => { st.variants[ev.id] = i; save(); synth(ev.id, i); render(); } }, vn))),
+        clips.map((c) => h('div', { class: 'row cliprow', 'data-clip': c.id }, h('span', { class: 'grow' }, c.name, h('small', {}, `${c.dur.toFixed(1)} s · ${(c.size / 1024).toFixed(0)} KB`)),
+          iconBtn('play', `Play ${c.name}`, () => playClip(c.id)), iconBtn('trash', `Delete ${c.name}`, async () => { await library.remove(c.id); forgetBuffer(c.id); render(); }))),
+        h('div', { class: 'row' }, btn('Play', () => play(ev.id), 'alt sm', 'play'), clips.length < MAX_PER_EVENT ? btn('Add my sound', () => file.click(), 'alt sm', 'plus') : h('small', {}, `Limit of ${MAX_PER_EVENT} reached`), file),
+        h('small', { class: 'hintline' }, `Up to ${MAX_PER_EVENT} sounds, each ${MAX_SECONDS} s and 2 MB at most. One plays at random.`));
+    });
+    app.show(screen(app, 'sound', 'Sound & Feedback', onBack,
+      h('div', { class: 'card surface' },
+        toggle('Game sound', 'Dice, moves, kills, victory', st.gameSound, (v) => { st.gameSound = v; save(); render(); }),
+        st.gameSound && slider('Game volume', 0, 100, 1, st.gameVolume, (v) => `${v}%`, (v) => { st.gameVolume = v; save(); }),
+        toggle('Music', 'Calm background music', st.music, (v) => { st.music = v; save(); render(); }),
+        st.music && slider('Music volume', 0, 100, 1, st.musicVolume, (v) => `${v}%`, (v) => { st.musicVolume = v; save(); })),
+      problem && h('div', { class: 'problem', role: 'alert' }, problem),
+      h('h3', { class: 'sect' }, 'Sound for each action'), ...events,
+      h('small', { class: 'hintline' }, 'Your own sounds are stored on this device only. Uninstalling the app removes them.')));
+  };
   render();
 }
 
@@ -172,10 +196,8 @@ export function soundFeedback(app, onBack) {
 export function settings(app, onBack) {
   const s = app.data.settings;
   const render = () => app.show(screen(app, 'settings', 'Settings', onBack,
-    h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Bot speed'), seg([['Relaxed', 0], ['Normal', 1], ['Fast', 2]], s.botSpeed, (v) => { s.botSpeed = v; app.persist(); render(); }),
-      toggle('Reduce motion', 'Shorter, calmer animations', s.reduceMotion, (v) => { s.reduceMotion = v; app.persist(); render(); })),
     h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Rules'), h('p', { class: 'rules' },
-      'Classic Ludo. A six lets you leave the yard and roll again. A capture or a token reaching home gives another roll. Stars and start squares are safe. You need the exact number to finish. No more than two sixes in a row: after two, the next roll is 1-5. Tap to move; if only one move exists it is played for you.')),
+      'Classic Ludo. A six lets you leave the yard and roll again. A kill or a token reaching home gives another roll. Stars and start squares are safe. You need the exact number to finish. No more than two sixes in a row: after two, the next roll is 1-5. Tap to move; if only one move exists it is played for you.')),
     h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Data on this device'),
       btn('Reset statistics', () => { if (confirm('Reset all statistics, leaderboard and history? Players, bots, names and pictures are kept.')) { resetStats(app.data); for (const id of Object.keys(app.data.dice)) app.data.dice[id] = { faces: [0, 0, 0, 0, 0, 0], restricted: [0, 0, 0, 0, 0], longestGap: 0, currentGap: 0 }; app.dice.resetSession(); app.persist(); alert('Statistics reset.'); } }, 'alt', 'refresh'),
       btn('Erase everything', () => { if (confirm('Erase ALL data on this device: players, bots, statistics, history and the saved match?')) { app.erase(); } }, 'alt danger', 'trash')),
@@ -192,7 +214,7 @@ export function history(app) {
       return h('details', { class: 'card surface hist' },
         h('summary', {}, h('div', { class: 'row' }, avatarEl((live(e.ranking[0]) || {}).avatar, 40), h('div', { class: 'grow' }, h('b', {}, `${e.ranking[0].name} won`), h('small', {}, new Date(e.at).toLocaleString())), icon('crown'))),
         e.ranking.map((r, i) => h('div', { class: 'row hrow' }, h('b', { class: 'rk' }, `#${i + 1}`), avatarEl((live(r) || {}).avatar, 34), h('span', { class: 'grow' }, `${r.name}${r.bot ? ' (bot)' : ''}`),
-          h('small', {}, `${SEAT_INFO[r.seat - 1].colour} · ${r.captures} capture${r.captures === 1 ? '' : 's'}`))));
+          h('small', {}, `${SEAT_INFO[r.seat - 1].colour} · ${r.captures} kill${r.captures === 1 ? '' : 's'}`))));
     }) : h('div', { class: 'card surface' }, 'No finished matches yet.')));
 }
 export { engineSeatForNo, defaultSave, load };

@@ -16,7 +16,7 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 | House rules | No toggles. Rules are fixed (B's rules). |
 | Dice placement | One die per player panel (4 dice), on the inner edge; only the active player's die is lit. |
 | Avatars | Squircles; 15 built-in + gallery photo (drag + zoom crop). Progress bar = % of route travelled. |
-| Emotes | Removed. Celebrations kept (confetti, victory banner, capture ring). |
+| Emotes | Removed. Celebrations kept (confetti, victory banner, kill ring). |
 | Themes | 6 themes x Light/Dark/System; glass: none / frosted / liquid with blur, transparency, refraction and progressive blur. |
 | Statistics | Dashboard with leaderboard (humans + bots together), matchups, dice analytics. No export. Reset keeps identity. |
 | Backup / restore | Removed for now. Local auto-save only (checksum + backup copy); Continue Match resumes the exact turn. |
@@ -57,20 +57,20 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 3. Tokens move **clockwise** along the ring, never skip ordinary cells, then enter their own lane.
 4. **Exact finish**: a move that overshoots the finish is illegal; the player must choose another legal token if one exists.
 5. **Stacks**: any tokens (same or different players) may share a cell. A stack is not safe by itself; only safe cells protect.
-6. **Capture**: landing on opponent tokens on an ordinary ring cell captures the **whole stack**; each captured token returns to its own yard. Safe cells cannot be captured on. Own tokens never capture each other. Capture is attributed to the capturing player (and recorded who-captured-whom).
+6. **Kill**: landing on opponent tokens on an ordinary ring cell kills the **whole stack**; each killed token returns to its own yard. Safe cells cannot be killed on. Own tokens never kill each other. Kill is attributed to the killing player (and recorded who-killed-whom).
 7. Star cells are safe, not jumps. Lane cells and the finish are never capturable.
 8. Finished tokens never move again. A player with 4 tokens finished is marked finished, skipped in rotation.
 9. **Stack display**: tokens on one cell shrink and sit inside that cell (2, 3, 4+ progressively smaller); a travelling token is never part of a stack; sizes ease smoothly.
 
 ## 5. Turn logic
 1. Turn order is clockwise by seat; finished players are skipped.
-2. Turn: roll -> compute legal moves -> choose token -> move -> resolve captures/finish -> extra roll or next player.
-3. **Legal moves** respect: release rule, track bounds, lane progression, exact finish, capture and safe-cell rules.
+2. Turn: roll -> compute legal moves -> choose token -> move -> resolve kills/finish -> extra roll or next player.
+3. **Legal moves** respect: release rule, track bounds, lane progression, exact finish, kill and safe-cell rules.
 4. **Auto-move**: if exactly one distinct legal outcome exists (tokens on the same cell count as one), it is played automatically; with several, humans choose and bots decide.
-5. **Extra roll** for: a six, a capture, a token reaching the finish. At most **one extra roll per move** even if several conditions apply. None after the move that finishes the player's last token.
+5. **Extra roll** for: a six, a kill, a token reaching the finish. At most **one extra roll per move** even if several conditions apply. None after the move that finishes the player's last token.
 6. **No legal move**: the turn passes, **except** after a six, which still grants another roll (D2).
 7. **Third consecutive six** (setting, D1): Forfeit = the third six is rolled normally then the turn is lost (default); Restricted = the third roll is drawn directly from 1-5, the player moves, and it is recorded as a "restricted roll"; Off = no limit. The counter resets when the turn passes.
-8. **Rule toggles** (defaults are the traditional set, all on): extra roll on six, on capture, on finishing a token, three-sixes rule, safe cells, auto-move. Settings show "Classic" or "N changed". Changes apply to new games; a saved game keeps its rules.
+8. **Rule toggles** (defaults are the traditional set, all on): extra roll on six, on kill, on finishing a token, three-sixes rule, safe cells, auto-move. Settings show "Classic" or "N changed". Changes apply to new games; a saved game keeps its rules.
 
 ## 6. Dice system and fairness
 1. **One dice service** for humans and bots. Rolls are issued tokens; forged or wrong-seat rolls are rejected by the rules engine.
@@ -84,9 +84,9 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 
 ## 7. Bots
 1. Bots play automatically with a **one-ply tactical heuristic** (no deep search) and only choose which legal token to move. They see the board, never the dice service or roll history.
-2. Priorities (Hard): finish a token; capture; escape danger; reach or hold a safe cell; release a token; advance toward the lane; avoid weak moves.
-3. Scoring: progress gained; capture +60 plus victim progress and 8 per token; finish +70; release +40; enter lane +35; safe cell +20; minus 1.3 x capture-risk at the landing cell (and plus the same for leaving danger); +4 per opponent threatened.
-4. **Easy**: random legal token, takes a visible capture 1 time in 6. **Medium**: best score ignoring danger, random 1 time in 4. **Hard**: full scoring.
+2. Priorities (Hard): finish a token; kill; escape danger; reach or hold a safe cell; release a token; advance toward the lane; avoid weak moves.
+3. Scoring: progress gained; kill +60 plus victim progress and 8 per token; finish +70; release +40; enter lane +35; safe cell +20; minus 1.3 x kill-risk at the landing cell (and plus the same for leaving danger); +4 per opponent threatened.
+4. **Easy**: random legal token, takes a visible kill 1 time in 6. **Medium**: best score ignoring danger, random 1 time in 4. **Hard**: full scoring.
 5. Bot moves always obey the same legal-move rules as humans. Pace follows the animation-speed setting.
 
 ## 8. Match completion and ranking
@@ -102,7 +102,7 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 4. **Progress %** = route distance travelled by the player's tokens, never win probability.
 5. **Dice** per setting D4. Per-player: a die inside each panel, only the current human's die is tappable, others show their last roll. Shared: one square die between the two players on each side, only the active side's die visible. Either way the UI shows clearly whose turn it is.
 6. Movable tokens pulse and bob; tapping selects the nearest legal token.
-7. Toasts: no move, extra roll (six/capture/home), three-sixes, player finished.
+7. Toasts: no move, extra roll (six/kill/home), three-sixes, player finished.
 8. **Pause** halts the game: Resume, Dice Fairness, Settings, Save & quit. Android back opens Pause, closes dialogs, or goes up one screen.
 9. **Emotes**: 6 quick reactions shown as a bubble on the player's panel.
 10. Landscape: board left, panels right. Tablet: board scales to the largest square that fits; safe areas, system bars and touch targets respected.
@@ -126,8 +126,8 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 
 ## 13. Statistics and analytics
 1. Per-match and lifetime statistics, one **combined leaderboard** (humans and bots together), match history, human-versus-bot analytics.
-2. Metrics: matches played, wins, finishing positions, average rank, captures, tokens captured, tokens home, dice counts and distribution, normal sixes, restricted third-six rolls, expected vs observed distribution, average and median roll, longest no-six streak.
-3. **Matchups**: who captured whom, how many tokens, direction; exportable.
+2. Metrics: matches played, wins, finishing positions, average rank, kills, tokens killed, tokens home, dice counts and distribution, normal sixes, restricted third-six rolls, expected vs observed distribution, average and median roll, longest no-six streak.
+3. **Matchups**: who killed whom, how many tokens, direction; exportable.
 4. **History**: completed matches with participants, identities, final ranking, details and statistics; expandable participant cards; last 30 kept in the app (all in export).
 5. Export: JSON and CSV (statistics, full history, analytics, matchups).
 6. **Reset statistics** requires confirmation, offers export first, and keeps identity, profile ID, name, avatar and bot identity.
@@ -146,13 +146,13 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 5. Limits: 20 MB per backup, 8 MB total avatar data; checksums, WebP validation, atomic rename, allow-listed theme preferences.
 
 ## 16. Audio, music and haptics
-1. Locally generated sound effects (dice roll, token move, capture, victory, plus UI/emote sounds); no sample downloads.
+1. Locally generated sound effects (dice roll, token move, kill, victory, plus UI/emote sounds); no sample downloads.
 2. Locally generated ambient music; no streaming; own toggle and volume.
 3. Settings: sound on/off and volume, music on/off and volume, haptics on/off.
 4. Lifecycle-safe: pause/resume music, release resources, no overlapping old/new playback, respect preferences.
 
 ## 17. Animation
-1. Dice rotation and bounce, token movement along the real track path, capture ring effect, victory banner, plus particles/confetti/shake for capture, home and finish.
+1. Dice rotation and bounce, token movement along the real track path, kill ring effect, victory banner, plus particles/confetti/shake for kill, home and finish.
 2. **Global animation on/off** and speed **0.5x-1.5x** applied to every animation. Turning animation off never changes rules or outcomes.
 
 ## 18. Technical and offline requirements
@@ -162,7 +162,7 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 4. Free/open-source build chain; APK signed (debug key for sideloading, own keystore for Play).
 
 ## 19. Acceptance criteria
-- Gameplay: 4 seats; 1+ human; 3 bots max; 52-cell ring; 6-position lane; safe-cell map `{0,8,13,21,26,34,39,47}`; release, capture, stack capture, exact finish, extra rolls (one per move), unplayable-six extra roll, three-sixes setting; finished players skipped; 4 rankings.
+- Gameplay: 4 seats; 1+ human; 3 bots max; 52-cell ring; 6-position lane; safe-cell map `{0,8,13,21,26,34,39,47}`; release, kill, stack kill, exact finish, extra rolls (one per move), unplayable-six extra roll, three-sixes setting; finished players skipped; 4 rankings.
 - Fairness: all tests in section 6.8; fairness screen complete.
 - Profiles and data: stable IDs, permanent bots, avatar import/crop, stats survive edits, reset keeps identity, accurate history, JSON/CSV export, backup/restore verified.
 - Interface: square centred board, correct seat mapping, squircle avatars, dice layout setting works, 6 themes x 3 appearances x 3 glass modes readable.
@@ -170,7 +170,7 @@ Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotli
 - Offline: no network, ads, accounts or tracking.
 
 ## 20. Explicit restrictions
-No online multiplayer, ads, login or cloud account; no separate bot leaderboard; no deleting bot profiles; no jumping on star cells; no capture on safe cells; no overshooting the finish; no undo; no replay timeline; no circular avatars; no glass over board/tokens/dice; no OFFLINE badge, promotional footer or "LUDO / Play your way" line.
+No online multiplayer, ads, login or cloud account; no separate bot leaderboard; no deleting bot profiles; no jumping on star cells; no kill on safe cells; no overshooting the finish; no undo; no replay timeline; no circular avatars; no glass over board/tokens/dice; no OFFLINE badge, promotional footer or "LUDO / Play your way" line.
 
 ## 21. Device validation (tasks, not rule changes)
 All theme/appearance/glass combinations; avatar crop and restore; animations and audio on a real tablet; recovery after forced close; external backup and restore after reinstall; rankings and statistics over a full 4-player match; touch accuracy; final APK offline behaviour. Exact cell pixel sizes and animation durations are set during device testing.

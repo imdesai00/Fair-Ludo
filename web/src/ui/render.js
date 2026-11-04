@@ -28,7 +28,7 @@ export function paintStatic(size, pal, dpr, activeSeats) {
   const cv = document.createElement('canvas'); cv.width = cv.height = Math.round(size * dpr);
   const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
   const c = size / N, off = '#b9bcc4';
-  const col = (s) => (activeSeats[s] ? pal.seats[s] : off);
+  const col = (s) => (activeSeats[s] ? pal.soft[s] : off);       // softened board colours; the tokens keep the vivid ones
   ctx.fillStyle = pal.board; ctx.fillRect(0, 0, size, size);
 
   for (let s = 0; s < SEATS; s++) {                         // yards: colour square, white inner square, four wells

@@ -11,6 +11,10 @@ import { cleanAvatar, cleanName } from '../core/store.js';
 import { SEATS, TOKENS } from '../core/board.js';
 
 const DIE_PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+// 3D die: the cube is turned so that the rolled face points at the player. Opposite faces add up to 7 (1 front, 6 back, 2 top, 5 bottom, 3 right, 4 left).
+const ORIENT = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
+const makeCube = () => h('div', { class: 'scene' }, h('div', { class: 'cube' }, [1, 2, 3, 4, 5, 6].map((f) => h('div', { class: `dface f${f}`, 'data-face': f }, Array.from({ length: 9 }, (_, i) => h('i', { class: DIE_PIPS[f].includes(i) ? 'p' : '' }))))));
+const spins = [];
 const rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; };
 
 export function startMatch(app) {
@@ -38,13 +42,17 @@ export function launch(app, cfg, game) {
   app.stopMatch();
   const m = (app.match = new MatchController(app, cfg, game));
   const panels = [], dies = [], bubbles = [];
-  const setDie = (seat, v, six) => { const die = dies[seat]; die.classList.toggle('six', !!six); die.replaceChildren(...Array.from({ length: 9 }, (_, i) => h('i', { class: v && DIE_PIPS[v].includes(i) ? 'p' : '' })), ...(v ? [] : [h('em', {}, '?')])); die.dataset.value = v || ''; };
+  const pose = (seat, v) => { const sp = spins[seat] ||= { x: 0, y: 0, z: 0 }, [bx, by] = ORIENT[v]; sp.x = bx; sp.y = by; sp.z = 0; return sp; };
+  const setDie = (seat, v) => {                      // show a face with no animation (nothing rolled yet when v = 0)
+    const die = dies[seat], cube = die.querySelector('.cube'); die.classList.toggle('empty', !v); die.dataset.value = v || '';
+    const sp = pose(seat, v || 1); cube.style.transition = 'none'; cube.style.transform = `rotateX(${sp.x}deg) rotateY(${sp.y}deg) rotateZ(${sp.z}deg)`;
+  };
   const hint = h('div', { class: 'hint', 'aria-live': 'polite' }, '');
   for (let seat = 0; seat < SEATS; seat++) {
     const p = cfg.players[seat], info = SEAT_INFO.find((x) => x.engine === seat);
     const top = info.no <= 2, left = info.no === 1 || info.no === 4;
     const pct = h('span', { class: 'pct' }, '0%'), fill = h('i', { style: 'width:0%' });
-    dies[seat] = h('button', { class: 'die', 'aria-label': p ? `${p.name}: roll the dice` : 'dice', disabled: true, 'data-seat': info.no, onclick: () => m.humanRoll() });
+    dies[seat] = h('button', { class: 'die', 'aria-label': p ? `${p.name}: roll the dice` : 'dice', disabled: true, 'data-seat': info.no, onclick: () => m.humanRoll() }, makeCube());
     setDie(seat, 0);
     panels[seat] = { el: h('div', { class: `gp ${left ? 'left' : 'right'} ${top ? 'top' : 'bot'} ${p ? '' : 'empty'}`, 'data-seat': info.no, style: `--c:${SEAT_COLORS[seat]};--c-rgb:${rgbOf(SEAT_COLORS[seat])}` },
       p ? avatarEl(p.avatar, 58, 'gav') : h('span'), h('div', { class: 'gmid' }, h('div', { class: 'gname' }, p ? p.name : ''), h('div', { class: 'pbar' }, h('span', { class: 'flag' }, icon('flag')), fill, pct)),
@@ -66,13 +74,18 @@ export function launch(app, cfg, game) {
     hint(t) { hint.textContent = t; },
     dieReady(seat, on) { dies[seat].classList.toggle('ready', on); dies[seat].disabled = !on; },
     async rollDie(seat, value) {
-      const die = dies[seat]; sfx.roll(); die.classList.add('rolling'); die.classList.remove('ready');
-      const cyc = [3, 5, 2, 6, 1, 4], frames = app.e2e ? 1 : (app.data.settings.reduceMotion ? 3 : 9);   // cosmetic, fixed order: the value was drawn before this started
-      for (let i = 0; i < frames; i++) { setDie(seat, cyc[i % 6], false); await new Promise((r) => setTimeout(r, app.e2e ? 1 : 62)); }
-      setDie(seat, value, value === 6); die.classList.remove('rolling'); die.dataset.last = value;
+      const die = dies[seat], cube = die.querySelector('.cube'), scene = die.querySelector('.scene'); sfx.roll(); die.classList.remove('ready', 'empty'); die.classList.add('rolling');
+      const sp = spins[seat] ||= { x: 0, y: 0, z: 0 }, [bx, by] = ORIENT[value];
+      const turn = (cur, base, min) => base + 360 * Math.ceil((cur + min - base) / 360);          // always spin forward by at least `min` degrees, ending exactly on the rolled face
+      const fast = app.e2e && app.e2e.fast, dur = fast ? 1 : 1000;
+      sp.x = turn(sp.x, bx, 900); sp.y = turn(sp.y, by, 1080); sp.z = turn(sp.z, 0, 360);
+      cube.style.transition = fast ? 'none' : `transform ${dur}ms cubic-bezier(.16,.72,.28,1)`; cube.style.transform = `rotateX(${sp.x}deg) rotateY(${sp.y}deg) rotateZ(${sp.z}deg)`;
+      if (!fast && scene.animate) scene.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-26%)', offset: 0.3 }, { transform: 'translateY(0)', offset: 0.55 }, { transform: 'translateY(-8%)', offset: 0.75 }, { transform: 'translateY(0)' }], { duration: dur, easing: 'ease-in-out' });
+      await new Promise((r) => setTimeout(r, dur + (fast ? 0 : 40)));
+      die.classList.remove('rolling'); die.dataset.value = value; die.dataset.last = value;
     },
-    toast(t) { document.querySelectorAll('.toast').forEach((n) => n.remove()); const el = h('div', { class: 'toast', role: 'status' }, t); document.body.append(el); setTimeout(() => el.remove(), app.e2e ? 50 : 1400); },
-    banner(t, seat) { const el = h('div', { class: 'vbanner', style: `--c:${SEAT_COLORS[seat]}`, role: 'status' }, icon('crown'), h('b', {}, t)); document.body.append(el); setTimeout(() => el.remove(), app.e2e ? 80 : 1900); },
+    toast(t) { document.querySelectorAll('.toast').forEach((n) => n.remove()); const el = h('div', { class: 'toast', role: 'status' }, t); document.body.append(el); setTimeout(() => el.remove(), (app.e2e && app.e2e.fast) ? 50 : 1400); },
+    banner(t, seat) { const el = h('div', { class: 'vbanner', style: `--c:${SEAT_COLORS[seat]}`, role: 'status' }, icon('crown'), h('b', {}, t)); document.body.append(el); setTimeout(() => el.remove(), (app.e2e && app.e2e.fast) ? 80 : 1900); },
   };
   const top = [2, 3].map((s) => panels[s].el), bot = [1, 0].map((s) => panels[s].el);       // Seat 1/2 above, Seat 4/3 below
   app.show(h('div', { class: 'game', 'data-screen': 'game' },
@@ -122,7 +135,7 @@ export function finishMatch(app, m) {
   const confetti = h('div', { class: 'confetti', 'aria-hidden': 'true' }, Array.from({ length: 46 }, (_, i) => h('i', { style: `left:${(i * 37) % 100}%;background:${SEAT_COLORS[i % 4]};animation-delay:${((i * 53) % 100) / 60}s;animation-duration:${2.4 + ((i * 29) % 10) / 6}s` })));
   const modal = h('div', { class: 'modal results', 'data-modal': 'results' }, confetti, h('div', { class: 'card surface' },
     h('div', { class: 'victory' }, icon('crown', 'huge'), h('h2', {}, `${winner.p.name} wins!`), h('small', {}, `${SEAT_NAMES[winner.info.engine]} · Seat ${winner.info.no}`)),
-    h('div', { class: 'podium' }, ranking.map((r) => h('div', { class: `pod p${r.rank}`, style: `--c:${SEAT_COLORS[r.info.engine]}` }, avatarEl(r.p.avatar, r.rank === 1 ? 64 : 50), h('b', {}, `#${r.rank}`), h('span', {}, r.p.name), h('small', {}, `${r.ms.captures} capture${r.ms.captures === 1 ? '' : 's'}`)))),
+    h('div', { class: 'podium' }, ranking.map((r) => h('div', { class: `pod p${r.rank}`, style: `--c:${SEAT_COLORS[r.info.engine]}` }, avatarEl(r.p.avatar, r.rank === 1 ? 64 : 50), h('b', {}, `#${r.rank}`), h('span', {}, r.p.name), h('small', {}, `${r.ms.captures} kill${r.ms.captures === 1 ? '' : 's'}`)))),
     btn('Play again', () => { modal.remove(); launch(app, { players: m.players }, null); }, 'primary', 'play'), btn('Dice Fairness', () => { modal.remove(); app.nav.fairness(app.nav.home); }, 'alt', 'dice'), btn('Home', () => { modal.remove(); app.nav.home(); }, 'alt')));
   document.body.append(modal);
 }

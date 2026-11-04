@@ -1,13 +1,11 @@
 package com.offlineludo;
 
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.WebChromeClient;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.os.Vibrator;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -31,33 +29,13 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.ludo.local";
     private WebView web;
     private static final int PICK_IMAGE = 4711;
-    private Vibrator vibrator;
     private ValueCallback<Uri[]> filePicker;
 
     public class Bridge {
-        @JavascriptInterface
-        public void vibrate(int ms) {
-            if (vibrator != null && ms > 0 && ms <= 1000) vibrator.vibrate((long) ms);
-        }
-
         /** The dice: java.security.SecureRandom.nextInt(bound). */
         @JavascriptInterface
         public int secureInt(int bound) {
             return DiceRng.nextInt(bound);
-        }
-
-        /** Colours the status bar to match the theme (the bottom navigation bar stays hidden). */
-        @JavascriptInterface
-        public void setSystemBars(final int color, final boolean lightIcons) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    getWindow().setStatusBarColor(color);
-                    View decor = getWindow().getDecorView();
-                    int flags = decor.getSystemUiVisibility();
-                    decor.setSystemUiVisibility(lightIcons ? (flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) : (flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
-                }
-            });
         }
     }
 
@@ -87,7 +65,6 @@ public class MainActivity extends Activity {
         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         w.setStatusBarColor(Color.parseColor("#06194A"));
         w.setNavigationBarColor(Color.parseColor("#06194A"));
-        vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#06194A"));
@@ -125,9 +102,13 @@ public class MainActivity extends Activity {
                 filePicker = callback;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("image/*");
+                String[] accept = params.getAcceptTypes();
+                String first = (accept != null && accept.length > 0 && accept[0] != null && accept[0].length() > 0) ? accept[0] : "*/*";
+                i.setType(accept != null && accept.length > 1 ? "*/*" : first);
+                if (accept != null && accept.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, accept);
+                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try {
-                    startActivityForResult(Intent.createChooser(i, "Choose a profile picture"), PICK_IMAGE);
+                    startActivityForResult(Intent.createChooser(i, "Choose a file"), PICK_IMAGE);
                 } catch (Exception e) {
                     filePicker = null;
                     callback.onReceiveValue(null);

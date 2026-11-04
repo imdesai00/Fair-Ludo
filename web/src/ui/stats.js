@@ -51,8 +51,8 @@ export function stats(app, onBack) {
       h('div', { class: 'chips scroll' }, players.map((x) => h('button', { class: `chip-btn avchip ${x.id === sel ? 'on' : ''}`, 'data-player': x.id, onclick: () => { sel = x.id; render(); } }, avatarEl(x.avatar, 30), x.name, x.bot ? h('i', { class: 'botmark' }, 'BOT') : null))),
       h('div', { class: 'dash' },
         h('div', { class: 'surface card profilecard' }, avatarEl(p.avatar, 84, 'big'), h('div', { class: 'grow' }, h('b', { class: 'big' }, p.name), h('small', {}, p.bot ? 'Permanent bot' : 'Player'),
-          h('div', { class: 'minis' }, h('div', {}, h('b', {}, s.played), h('small', {}, 'Matches')), h('div', {}, h('b', {}, s.wins), h('small', {}, 'Wins')), h('div', {}, h('b', {}, s.captures), h('small', {}, 'Captures')), h('div', {}, h('b', {}, s.tokensHome), h('small', {}, 'Tokens home'))))),
-        h('div', { class: 'rings' }, ring(winRate(s), 'Win rate', `${s.wins} of ${s.played}`), ring(s.played ? (4 - averageRank(s)) / 3 : 0, 'Avg. rank', s.played ? `${averageRank(s).toFixed(2)} (1 = best)` : '—'), ring(captureRatio(s), 'Capture share', `${s.captures} for · ${s.timesCaptured} against`)),
+          h('div', { class: 'minis' }, h('div', {}, h('b', {}, s.played), h('small', {}, 'Matches')), h('div', {}, h('b', {}, s.wins), h('small', {}, 'Wins')), h('div', {}, h('b', {}, s.captures), h('small', {}, 'Kills')), h('div', {}, h('b', {}, s.tokensHome), h('small', {}, 'Tokens home'))))),
+        h('div', { class: 'rings' }, ring(winRate(s), 'Win rate', `${s.wins} of ${s.played}`), ring(s.played ? (4 - averageRank(s)) / 3 : 0, 'Avg. rank', s.played ? `${averageRank(s).toFixed(2)} (1 = best)` : '—'), ring(captureRatio(s), 'Kill share', `${s.captures} kills · killed ${s.timesCaptured} times`)),
         h('div', { class: 'surface card' }, h('h3', {}, 'Recent progress'), h('small', {}, 'Finishing place in the last matches (higher is better)'), area(s.recent)),
         h('div', { class: 'surface card donutcard' }, h('h3', {}, 'Finishing positions'), h('div', { class: 'row' }, h('div', { style: 'width:130px;flex:none' }, donut(s.ranks, posColors)),
           h('div', { class: 'legend' }, ['1st', '2nd', '3rd', '4th'].map((l, i) => h('div', {}, h('i', { style: `background:${posColors[i]}` }), `${l}  `, h('b', {}, s.ranks[i])))))),
@@ -61,8 +61,8 @@ export function stats(app, onBack) {
         h('div', { class: 'surface card' }, h('h3', {}, 'Leaderboard'), h('small', {}, 'Humans and bots, ranked together'),
           lb.map((x, i) => h('button', { class: `lbrow ${x.player.id === sel ? 'on' : ''}`, onclick: () => { sel = x.player.id; render(); } }, h('span', { class: 'lbrank' }, i === 0 && x.s.wins ? icon('crown') : `${i + 1}`), avatarEl(x.player.avatar, 34), h('span', { class: 'grow' }, x.player.name, x.player.bot ? h('i', { class: 'botmark' }, 'BOT') : null),
             h('small', {}, `${x.s.played} played`), h('b', {}, `${x.s.wins} wins`), h('small', {}, pct(winRate(x.s)))))),
-        h('div', { class: 'surface card' }, h('h3', {}, 'Who captured whom'), h('small', {}, `${p.name} against every opponent`),
-          mu.length ? mu.map((m) => h('div', { class: 'row mrow' }, avatarEl(m.player.avatar, 30), h('span', { class: 'grow' }, m.player.name), h('small', {}, 'captured'), h('b', {}, m.by), h('small', {}, 'captured by'), h('b', {}, m.against))) : h('div', { class: 'empty-chart' }, 'No captures recorded yet.'))),
+        h('div', { class: 'surface card' }, h('h3', {}, 'Who killed whom'), h('small', {}, `${p.name} against every opponent`),
+          mu.length ? mu.map((m) => h('div', { class: 'row mrow' }, avatarEl(m.player.avatar, 30), h('span', { class: 'grow' }, m.player.name), h('small', {}, 'killed'), h('b', {}, m.by), h('small', {}, 'killed by'), h('b', {}, m.against))) : h('div', { class: 'empty-chart' }, 'No kills recorded yet.'))),
       btn('Reset statistics', () => { if (confirm('Reset all statistics, leaderboard and history? Players, bots, names and pictures are kept.')) { app.resetAllStats(); render(); } }, 'alt danger', 'refresh')));
   };
   render();
@@ -88,7 +88,7 @@ export function fairness(app, onBack) {
       h('div', { class: 'card surface' }, h('table', {}, h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Rolls'), h('th', {}, 'Sixes'), h('th', {}, 'Longest gap w/o 6')),
         rows.length ? rows.map((p) => { const r = fairnessReport(src[p.id]); return h('tr', {}, h('td', {}, p.name), h('td', {}, r.total), h('td', {}, r.counts[5]), h('td', {}, r.longestGap)); }) : h('tr', {}, h('td', { colspan: 4 }, 'No rolls yet')))),
       h('div', { class: 'card surface center strong' }, EXPLAINER),
-      h('small', { class: 'hintline' }, 'Every roll comes straight from the device’s secure random generator, before the dice animation plays. Nothing on the board (captures, positions, who is ahead) can influence it.')));
+      h('small', { class: 'hintline' }, 'Every roll comes straight from the device’s secure random generator, before the dice animation plays. Nothing on the board (kills, positions, who is ahead) can influence it.')));
   };
   render();
 }

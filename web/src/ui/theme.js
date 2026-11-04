@@ -27,7 +27,22 @@ export const SEAT_DARK = ['#b88f00', '#0b3f96', '#8f0f0c', '#075a14'];
 export const SEAT_NAMES = ['Yellow', 'Blue', 'Red', 'Green'];
 
 const BOARD = { board: '#ffffff', line: '#2a2f3a', safeStar: '#111827' };
-export const boardPalette = () => ({ ...BOARD, seats: SEAT_COLORS, seatDark: SEAT_DARK, accent: '#ffcf3a' });
+
+/** Lowers the saturation of a #rrggbb colour by `1 - k` (HSL). */
+export function soften(hex, k) {
+  const n = parseInt(hex.slice(1), 16); const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, sat = 0;
+  if (d) { sat = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+  sat *= k;
+  const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat, p = 2 * l - q;
+  const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  const hx = (v) => Math.round(v * 255).toString(16).padStart(2, '0');
+  return `#${hx(f(h + 1 / 3))}${hx(f(h))}${hx(f(h - 1 / 3))}`;
+}
+/** Board fills are 15% less saturated than the stock colours (yellow a touch less, so it does not turn khaki); tokens stay vivid. */
+export const SEAT_SOFT = SEAT_COLORS.map((c, i) => soften(c, i === 0 ? 0.92 : 0.85));
+export const boardPalette = () => ({ ...BOARD, seats: SEAT_COLORS, soft: SEAT_SOFT, seatDark: SEAT_DARK, accent: '#ffcf3a' });
 
 export function resolveMode(appearance) {
   if (appearance === 'light' || appearance === 'dark') return appearance;
@@ -35,7 +50,6 @@ export function resolveMode(appearance) {
 }
 
 const rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
-const luma = (hex) => { const [r, g, b] = rgbOf(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
 
 /** Applies theme + appearance + glass settings to the document. Returns the resolved palette. */
 export function applyTheme(settings) {
@@ -57,9 +71,5 @@ export function applyTheme(settings) {
   root.classList.remove('glass-none', 'glass-frosted', 'glass-liquid', 'prog');
   root.classList.add(`glass-${g.mode}`); if (on && g.progressive) root.classList.add('prog');
   const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.setAttribute('content', p.b);
-  try {
-    const bridge = globalThis.AndroidBridge;
-    if (bridge && bridge.setSystemBars) bridge.setSystemBars(parseInt(p.b.slice(1), 16) | 0xff000000, luma(p.b) > 0.6);
-  } catch { /* browser */ }
   return p;
 }

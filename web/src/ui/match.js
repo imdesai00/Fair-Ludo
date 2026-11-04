@@ -3,7 +3,7 @@ import { LudoGame, makeConfig, Phase, classicRules } from '../core/rules.js';
 import { SEATS, TOKENS, tokenSlot, HOME, tokenPosition, IN_BASE } from '../core/board.js';
 import { createBot } from '../core/bots.js';
 import { clockSeed } from '../core/prng.js';
-import { sfx, buzz } from './audio.js';
+import { sfx } from './audio.js';
 import { boardPalette, SEAT_COLORS } from './theme.js';
 import { SEAT_INFO } from '../core/seats.js';
 import { paintStatic, drawToken, toScreen, fromScreen } from './render.js';
@@ -22,13 +22,12 @@ export class MatchController {
     this.mstats = match.mstats || { seats: [0, 1, 2, 3].map(() => ({ captures: 0, captured: 0, home: 0 })), cap: {} };
     this.bots = this.players.map((p, i) => (p && p.bot ? createBot(clockSeed() + i * 7919) : null));
     this.pos = []; this.fx = []; this.highlight = []; this.alive = true; this.busy = true; this.waiter = null; this.paused = false;
-    this.size = 0; this.staticCv = null; this.staticKey = ''; this.tNow = 0; this.shake = 0; this.over = false; this.rings = [];
+    this.size = 0; this.staticCv = null; this.staticKey = ''; this.tNow = 0; this.shake = 0; this.over = false; this.rings = []; this.trails = [];
     this.syncPositions();
   }
 
   // ---------------------------------------------------------------- helpers
-  get speed() { const s = this.app.data.settings; return s.reduceMotion ? 0.2 : [1.5, 1, 0.45][s.botSpeed]; }
-  async sleep(ms) { await sleepReal(this.app.e2e ? 1 : ms * this.speed); await this.gate(); }
+  async sleep(ms) { await sleepReal((this.app.e2e && this.app.e2e.fast) ? 1 : ms); await this.gate(); }
   async gate() { while (this.paused && this.alive) await sleepReal(40); }
   syncPositions() {
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
@@ -37,7 +36,7 @@ export class MatchController {
     }
   }
   tween(ms, fn) {
-    ms = this.app.e2e ? 1 : ms * this.speed;
+    ms = (this.app.e2e && this.app.e2e.fast) ? 1 : ms;
     return new Promise((res) => { const t0 = performance.now(); const tick = () => { if (this.paused) { return requestAnimationFrame(tick) && undefined; } const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms)); fn(k); k < 1 && this.alive ? requestAnimationFrame(tick) : res(); }; tick(); });
   }
   waitInput(kind) { return new Promise((res) => { this.waiter = { kind, res }; }); }
@@ -68,7 +67,7 @@ export class MatchController {
       if (g.phase === Phase.AwaitingRoll) {
         this.highlight = [];
         if (!auto) { app.ui.dieReady(seat, true); await this.waitInput('roll'); if (!this.alive) return; }
-        else { await this.sleep(bot ? 520 : 200); if (!this.alive) return; }
+        else { await this.sleep(bot ? 450 : 200); if (!this.alive) return; }
         this.busy = true; app.ui.dieReady(seat, false);
         const restricted = g.mustRestrictRoll();           // Ludo: no third six, so after two sixes the draw is 1-5
         const roll = app.dice.roll(seat, p.id, restricted);   // <- the value is final here; everything below is presentation
@@ -79,7 +78,7 @@ export class MatchController {
       } else {
         this.highlight = g.legalMoves.map((m) => m.token);
         let token;
-        if (auto) { await this.sleep(420); token = (bot || (this.autoBot ||= createBot(99))).chooseToken(g); }
+        if (auto) { await this.sleep(400); token = (bot || (this.autoBot ||= createBot(99))).chooseToken(g); }
         else { this.busy = false; app.ui.hint('Tap a glowing token'); token = await this.waitInput('token'); if (token === null) return; }
         if (!this.alive) return;
         this.busy = true; this.highlight = [];
@@ -95,31 +94,30 @@ export class MatchController {
   // ---------------------------------------------------------------- event playback
   async play(events) {
     const { app } = this, ms = this.mstats;
-    for (const e of events) {
+    for (let idx = 0; idx < events.length; idx++) {
+      const e = events[idx];
       if (!this.alive) return;
+      if (e.kind === 'TokenCaptured' && !(idx > 0 && events[idx - 1].kind === 'TokenCaptured')) {          // all kills of one move play together
+        const batch = []; for (let j = idx; j < events.length && events[j].kind === 'TokenCaptured'; j++) batch.push(events[j]);
+        await this.killBatch(batch);
+        continue;
+      }
       switch (e.kind) {
-        case 'Rolled': e.value === 6 ? sfx.six() : sfx.land(e.value); await this.sleep(160); break;
-        case 'NoLegalMove': app.ui.toast('No move', e.seat); sfx.noMove(); await this.sleep(480); break;
+        case 'Rolled': if (e.value === 6) sfx.six(); await this.sleep(120); break;
+        case 'NoLegalMove': app.ui.toast('No move', e.seat); sfx.noMove(); await this.sleep(500); break;
         case 'TokenReleased': {
           sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot]; from.moving = true;
           await this.tween(260, (k) => { from.x += (to.x - from.x) * k; from.y += (to.y - from.y) * k; from.lift = Math.sin(k * Math.PI) * 10; });
           from.lift = 0; from.moving = false; break;
         }
         case 'TokenMoved': await this.walk(e.seat, e.token, e.from, e.to); break;
-        case 'TokenCaptured': {
-          sfx.capture(); this.shake = 1; ms.seats[e.seat].captures++; ms.seats[e.otherSeat].captured++;
-          const key = `${e.seat}>${e.otherSeat}`; ms.cap[key] = (ms.cap[key] || 0) + 1;
-          const slot = tokenSlot(e.otherSeat, e.otherToken), p = this.pos[slot]; p.moving = true; const back = tokenPosition(e.otherSeat, e.otherToken, IN_BASE);
-          this.burst(p.x, p.y, SEAT_COLORS[e.otherSeat], 14); this.ring(p.x, p.y);
-          await this.tween(380, (k) => { p.x += (back.x - p.x) * k; p.y += (back.y - p.y) * k; p.lift = Math.sin(k * Math.PI) * 26; });
-          p.lift = 0; p.moving = false; break;
-        }
+        case 'TokenCaptured': break;     // handled together with the other kills of the same move (below)
         case 'TokenReachedHome': {
           sfx.home(); ms.seats[e.seat].home++; const p = this.pos[tokenSlot(e.seat, e.token)];
           this.burst(p.x, p.y, SEAT_COLORS[e.seat], 20); await this.sleep(350); break;
         }
         case 'PlayerFinished': sfx.finish(); app.ui.banner(`${this.players[e.seat].name} finished #${e.value}`, e.seat); this.confetti(); await this.sleep(1100); break;
-        case 'ExtraRoll': app.ui.toast(['Six! Roll again', 'Capture! Roll again', 'Home! Roll again'][e.value] || 'Roll again', e.seat); await this.sleep(420); break;
+        case 'ExtraRoll': app.ui.toast(['Six! Roll again', 'Kill! Roll again', 'Home! Roll again'][e.value] || 'Roll again', e.seat); await this.sleep(360); break;
         default: break;
       }
     }
@@ -131,11 +129,46 @@ export class MatchController {
     for (let step = from + 1; step <= to; step++) {
       const a = { x: p.x, y: p.y }, b = tokenPosition(seat, token, step);
       sfx.step();
-      await this.tween(110, (k) => { p.x = a.x + (b.x - a.x) * k; p.y = a.y + (b.y - a.y) * k; p.lift = Math.sin(k * Math.PI) * 9; });
+      await this.tween(140, (k) => { p.x = a.x + (b.x - a.x) * k; p.y = a.y + (b.y - a.y) * k; p.lift = Math.sin(k * Math.PI) * 11; this.trail(p, seat); });
+      p.pop = 0.22;                                          // small squash when the token lands on each square
     }
-    p.lift = 0; p.moving = false; p.home = to === HOME;
-    if (to === HOME) { /* home sound comes from the next event */ } else buzz(10);
+    p.lift = 0; p.moving = false; p.home = to === HOME; p.pop = 0.3;
   }
+
+  /** Kills: each killed token travels BACK along its own path, square by square, to its start square, then slides into its yard. */
+  async killBatch(batch) {
+    const ms = this.mstats, first = batch[0];
+    sfx.kill(); this.shake = 1;
+    for (const e of batch) {
+      ms.seats[e.seat].captures++; ms.seats[e.otherSeat].captured++;
+      const key = `${e.seat}>${e.otherSeat}`; ms.cap[key] = (ms.cap[key] || 0) + 1;
+      const q = this.pos[tokenSlot(e.otherSeat, e.otherToken)]; this.burst(q.x, q.y, SEAT_COLORS[e.otherSeat], 14); this.ring(q.x, q.y);
+    }
+    await this.sleep(220);                                    // let the kill register before the victims head home
+    await Promise.all(batch.map((e) => this.traceBack(e.otherSeat, e.otherToken, e.from)));
+    void first;
+  }
+
+  async traceBack(seat, token, fromProgress) {
+    const p = this.pos[tokenSlot(seat, token)]; p.moving = true; p.home = false;
+    const pts = [];
+    for (let step = fromProgress; step >= 0; step--) pts.push(tokenPosition(seat, token, step));
+    pts.push(tokenPosition(seat, token, IN_BASE));            // the yard slot
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    const total = cum[cum.length - 1] || 1, dur = Math.min(1400, 520 + fromProgress * 20);
+    const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - ((-2 * k + 2) ** 3) / 2);
+    await this.tween(dur, (k) => {
+      const d = ease(k) * total; let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
+      const seg = (d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), a = pts[i - 1], b = pts[i];
+      p.x = a.x + (b.x - a.x) * seg; p.y = a.y + (b.y - a.y) * seg;
+      p.lift = 5 + Math.abs(Math.sin(d * Math.PI)) * 6 + Math.sin(k * Math.PI) * 6;      // a little hop per square, higher mid-way
+      this.trail(p, seat);
+    });
+    p.lift = 0; p.moving = false; p.pop = 0.35; sfx.killedLand();
+    this.burst(p.x, p.y, SEAT_COLORS[seat], 6);
+  }
+
+  trail(p, seat) { const t = this.trails[this.trails.length - 1]; if (!t || Math.hypot(t.x - p.x, t.y - p.y) > 0.12) this.trails.push({ x: p.x, y: p.y, seat, age: 0 }); }
 
   // ---------------------------------------------------------------- particles
   burst(x, y, color, n) {
@@ -174,10 +207,13 @@ export class MatchController {
       const L = stackLayout(arr.length);
       arr.forEach((p, i) => { p.tdx = L.offsets[i][0]; p.tdy = L.offsets[i][1]; p.tsc = L.scale * (p.home ? 0.9 : 1); });
     }
+    for (const t of this.trails) t.age += dt; this.trails = this.trails.filter((t) => t.age < 320);
+    for (const t of this.trails) { const q = toScreen(size, t.x, t.y); ctx.globalAlpha = 0.42 * (1 - t.age / 320); ctx.beginPath(); ctx.arc(q.x, q.y, c * 0.2 * (1 - t.age / 420), 0, 7); ctx.fillStyle = theme.seats[t.seat]; ctx.fill(); }
+    ctx.globalAlpha = 1;
     const list = [];
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
       if (!this.players[s]) continue; const p = this.pos[tokenSlot(s, t)];
-      p.dx += (p.tdx - p.dx) * ease; p.dy += (p.tdy - p.dy) * ease; p.sc += (p.tsc - p.sc) * ease;
+      p.dx += (p.tdx - p.dx) * ease; p.dy += (p.tdy - p.dy) * ease; p.sc += (p.tsc - p.sc) * ease; p.pop = (p.pop || 0) * Math.exp(-dt / 110);
       list.push({ s, t, p });
     }
     list.sort((a, b) => (a.p.dy - a.p.y) - (b.p.dy - b.p.y));
@@ -186,7 +222,7 @@ export class MatchController {
       const hl = s === g.currentSeat && this.highlight.includes(t);
       if (hl) { const pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.008); ctx.beginPath(); ctx.arc(ox, oy, c * (0.62 + 0.12 * pulse) * p.sc, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill(); ctx.lineWidth = c * 0.1; ctx.strokeStyle = theme.accent; ctx.stroke(); }
       const bob = hl ? Math.abs(Math.sin(this.tNow * 0.008)) * c * 0.18 : 0;
-      drawToken(ctx, ox, oy, c * 0.36, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc);
+      drawToken(ctx, ox, oy, c * 0.36, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc * (1 + (p.pop || 0) * 0.5));
     }
     this.rings = this.rings.filter((r) => r.t < 1);
     for (const r of this.rings) { r.t += dt / 520; const q = toScreen(size, r.x, r.y); ctx.beginPath(); ctx.arc(q.x, q.y, c * (0.4 + r.t * 1.8), 0, 7); ctx.globalAlpha = Math.max(0, 1 - r.t); ctx.lineWidth = c * 0.16 * (1 - r.t) + 1; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1; }
