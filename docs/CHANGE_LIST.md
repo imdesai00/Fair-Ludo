@@ -7,7 +7,7 @@ Status key: [ ] to do, [-] decided not to do.
 - [ ] A2. **Full 3D dice roll** (real 3D cube tumbling and landing on the drawn face). The value is still drawn before the animation.
 - [ ] A3. **Token hops** fully animated, with polish (landing bounce, short trail). Further animation details will come with the owner's fix list.
 - [ ] A4. **Killed-token animation:** a killed token **traces its path in reverse**, square by square, back to its start square, then slides into its yard. Smooth easing. Whole trip capped at ~1.4 s (faster per square on long trips). The killer's extra roll waits until it has landed.
-- [ ] A5. **Play again** after a match: same players and bots, new match (already exists; refinements such as seat rotation come later with the fix list).
+- [x] A5. **Play again** after a match: same players and bots, new match (already exists). No seat rotation (owner: not needed).
 
 ## B. Wording
 - [ ] B1. Replace **capture / captured** with **killed** everywhere: toasts ("Kill! Roll again"), stats ("Kills", "Killed by", "Kill share", "Who killed whom"), history, results, Fairness/other texts, the GDD. Example: "Player 1 killed Bot 2".
@@ -15,14 +15,16 @@ Status key: [ ] to do, [-] decided not to do.
 
 ## C. Look
 - [ ] C1. **15 proper vector avatars (not emoji)**, drawn by me as original flat characters; Google Play Games avatars are a style reference only. Bots get default ones. Photo avatars stored at 256 px.
-- [ ] C2. **Softer colours:** first a before/after **comparison image** (yards, lanes, centre softened; tokens stay vivid); the owner picks.
+- [ ] C2. **Softer colours:** comparison image A (current) / B (-15%) / C (-30%) shown to the owner; **waiting for the owner's pick**. Tokens stay vivid. (Note: yellow turns khaki at C.)
 - [ ] C3. **Sharper for the Pad 7 (up to 3.2K):** full-density canvas (already), 256 px photos, vector avatars, crisp icons.
 - [-] C4. No 3D board. No colour-blind work. No phone-layout work.
 
-## D. Sound
+## D. Sound (revised)
 - [ ] D1. Rename the sound event **capture -> kill** (file name `kill.mp3`).
-- [ ] D2. **In-app sound manager** (Sound & Feedback): add sounds from the device for any event, **several sounds per event, one chosen at random each time**, preview, delete. Built-in synthesised sound plays when an event has none. Details to confirm (see questions).
-- [ ] D3. Owner will supply the meme sound clips later.
+- [ ] D2. **Events with sound slots** (all kept): Dice roll, Six, Token step, Token out, Kill, Killed token lands in yard, Token home, Player finished, Victory, No move, Two sixes in a row, Turn change, Button click.
+- [ ] D3. **Built-in defaults:** every event keeps built-in sounds; there are **3-4 built-in variants per event** and the owner **chooses the variant in the app**. If no custom sound is added, the chosen built-in variant plays.
+- [ ] D4. **In-app sound manager** (Sound & Feedback): add sounds from the device to any event; **up to 8 per event, each up to 5 s and 2 MB**; **one is picked at random each time and never the same twice in a row**; preview and delete. A custom sound replaces the built-in one for that event (built-in plays again if all custom sounds are removed). Meme clips are added directly in the app (no rebuild).
+- [ ] D5. **Settings:** separate **Music on/off** and **Game sound on/off**; when on, each has a **volume slider**. **Make the current sound louder** (it is too quiet now). Music source still to be confirmed (see open questions).
 
 ## E. Platform
 - [ ] E1. Remove the **Vibration** setting and the **VIBRATE permission** (Pad 7 has no vibration motor). The app then needs no permissions.
@@ -33,5 +35,13 @@ Status key: [ ] to do, [-] decided not to do.
 *(more items to be added after testing)*
 
 ## G. Reminders for later
+
 - [ ] G1. **Remind the owner:** backup/restore was removed. Uninstalling or clearing app data wipes profiles, stats, history, the saved match and (once D2 exists) the custom sound library. Revisit an export/import file.
-- [ ] G2. Seat rotation / extra play-again options (owner will specify).
+- [-] G2. Seat rotation: not needed.
+
+## H. Open questions (waiting for the owner)
+- H1. Pick the colour option: A, B or C (C2).
+- H2. Music: built-in generated ambient loops (selectable) and/or the owner's own tracks added in the app?
+- H3. How much louder (default synth gain is roughly 0.05-0.18; proposal: about 2.5x, hardware volume still applies).
+- H4. Names/style of the 3-4 built-in variants per event (proposal: Classic, Arcade, Soft, Cartoon).
+- H5. When custom sounds exist for an event: automatic (proposal) or a per-event switch "use my sounds"?
