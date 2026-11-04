@@ -61,11 +61,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Full screen: the bottom navigation bar is hidden (swipe to peek); the status bar with notifications stays visible. */
+    /** Full screen: both the navigation bar and the status bar are hidden (swipe from an edge to peek). */
     private void hideNavigationBar() {
         getWindow().getDecorView().setSystemUiVisibility(
                 (getWindow().getDecorView().getSystemUiVisibility() & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
@@ -81,6 +83,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         w.setStatusBarColor(Color.parseColor("#06194A"));
         w.setNavigationBarColor(Color.parseColor("#06194A"));
