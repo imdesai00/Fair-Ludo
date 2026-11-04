@@ -1,8 +1,11 @@
 import { build } from 'esbuild';
 import fs from 'node:fs';
+import path from 'node:path';
 const out = new URL('../dist/', import.meta.url).pathname;
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
-await build({ entryPoints: ['src/main.js'], bundle: true, format: 'iife', target: ['chrome80'], minify: true, outfile: out + 'app.js', legalComments: 'none' });
+const sfxDir = 'assets/sfx';
+const sfxFiles = fs.existsSync(sfxDir) ? fs.readdirSync(sfxDir).filter((f) => /\.(mp3|ogg|wav|m4a)$/i.test(f)) : [];
+await build({ entryPoints: ['src/main.js'], bundle: true, format: 'iife', target: ['chrome100'], minify: true, outfile: out + 'app.js', legalComments: 'none', define: { __SFX_FILES__: JSON.stringify(sfxFiles) } });
 for (const f of ['index.html', 'style.css']) fs.copyFileSync(f, out + f);
-for (const f of fs.existsSync('assets') ? fs.readdirSync('assets') : []) fs.copyFileSync('assets/' + f, out + f);
-console.log('built', fs.statSync(out + 'app.js').size, 'bytes');
+if (sfxFiles.length) { fs.mkdirSync(out + 'sfx', { recursive: true }); for (const f of sfxFiles) fs.copyFileSync(path.join(sfxDir, f), out + 'sfx/' + f); }
+console.log('built', fs.statSync(out + 'app.js').size, 'bytes', sfxFiles.length ? `+ ${sfxFiles.length} custom sounds` : '');

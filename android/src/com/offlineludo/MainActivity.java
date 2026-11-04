@@ -1,4 +1,4 @@
-package com.fairludo.app;
+package com.offlineludo;
 
 import android.app.Activity;
 import android.content.Context;
@@ -28,7 +28,7 @@ import java.io.InputStream;
  * request that is not an app asset is answered with 404 here as well).
  */
 public class MainActivity extends Activity {
-    private static final String HOST = "appassets.fairludo.local";
+    private static final String HOST = "appassets.ludo.local";
     private WebView web;
     private static final int PICK_IMAGE = 4711;
     private Vibrator vibrator;
@@ -39,6 +39,42 @@ public class MainActivity extends Activity {
         public void vibrate(int ms) {
             if (vibrator != null && ms > 0 && ms <= 1000) vibrator.vibrate((long) ms);
         }
+
+        /** The dice: java.security.SecureRandom.nextInt(bound). */
+        @JavascriptInterface
+        public int secureInt(int bound) {
+            return DiceRng.nextInt(bound);
+        }
+
+        /** Colours the status bar to match the theme (the bottom navigation bar stays hidden). */
+        @JavascriptInterface
+        public void setSystemBars(final int color, final boolean lightIcons) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    getWindow().setStatusBarColor(color);
+                    View decor = getWindow().getDecorView();
+                    int flags = decor.getSystemUiVisibility();
+                    decor.setSystemUiVisibility(lightIcons ? (flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) : (flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
+                }
+            });
+        }
+    }
+
+    /** Full screen: the bottom navigation bar is hidden (swipe to peek); the status bar with notifications stays visible. */
+    private void hideNavigationBar() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                (getWindow().getDecorView().getSystemUiVisibility() & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideNavigationBar();
     }
 
     @Override
@@ -46,12 +82,12 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        w.setStatusBarColor(Color.parseColor("#16351F"));
-        w.setNavigationBarColor(Color.parseColor("#16351F"));
+        w.setStatusBarColor(Color.parseColor("#06194A"));
+        w.setNavigationBarColor(Color.parseColor("#06194A"));
         vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#16351F"));
+        web.setBackgroundColor(Color.parseColor("#06194A"));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -98,6 +134,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        hideNavigationBar();
         if (state == null) web.loadUrl("https://" + HOST + "/index.html");
         else web.restoreState(state);
     }
@@ -107,7 +144,8 @@ public class MainActivity extends Activity {
         if (path.equals("/")) path = "/index.html";
         if (path.contains("..")) return notFound();
         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript"
-                : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png" : "application/octet-stream";
+                : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png"
+                : path.endsWith(".mp3") ? "audio/mpeg" : path.endsWith(".ogg") ? "audio/ogg" : path.endsWith(".wav") ? "audio/wav" : path.endsWith(".m4a") ? "audio/mp4" : "application/octet-stream";
         try {
             InputStream in = getAssets().open("www" + path);
             return new WebResourceResponse(mime, "UTF-8", in);

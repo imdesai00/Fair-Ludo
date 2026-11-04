@@ -1,18 +1,28 @@
-# Fair Ludo: Combined Game Design Document (v2.0)
+# LUDO: Game Design Document (v3.0, owner decisions applied)
 
 Merges "GDD A" (this project's shipped edition) and "GDD B" (OFFLINE LUDO, Kotlin/Compose, Xiaomi Pad 7). Where they conflicted, the choice is in section 0.
 
-## 0. Decisions on conflicts (change these if you disagree)
-| # | Topic | A said | B said | Combined |
-|---|---|---|---|---|
-| D1 | Third six | Roll is a normal 1-6, then the turn is forfeited | Third roll is sampled from 1-5, player still moves | **Setting "Three-sixes rule": Forfeit (default) / Restricted roll (B's variant) / Off.** Default keeps dice fully independent. Restricted is labelled as a variant, counted separately in stats, and excluded from the fairness test. |
-| D2 | Six with no legal move | Turn passes | A six still grants another roll | **B.** A six always grants another roll, even if nothing can move (traditional rule). |
-| D3 | Seats | 2-4 players, seats can be empty | Exactly 4 seats, 1-4 humans, max 3 bots | **4 seats by default; 2-3 player games allowed (empty seats removed).** At least one human; every active seat is Human or Bot. |
-| D4 | Dice layout | A die inside every player card | One shared die per side, only active side visible; no per-player dice | **Setting "Dice layout": Per-player (default) / Shared.** |
-| D5 | Match end | Ends when one player is left; last place automatic | Ends only when all four have finished | **Match completes when 3 players have finished; the 4th is ranked last automatically.** Same 4 rankings, no pointless solo play. |
-| D6 | Route length | 56 steps, 5-cell lane + home | "6-cell lane", total progress 58 | **56 steps: 51 ring cells, then 6 positions (5 lane cells + finish).** B's "58" is ambiguous; it is treated as the same 6-position lane. |
-| D7 | Seat/offset numbering | seat 0 = bottom-right | Offsets TL 0, TR 39, BR 26, BL 13 (inconsistent with clockwise travel) | **Seats 1-4 clockwise from top-left; offsets TL 0, TR 13, BR 26, BL 39.** |
-| D8 | Platform | WebView APK | Native Kotlin + Compose | **Requirements are platform-neutral.** Current build is the WebView APK; a Kotlin port must pass the same tests. |
+## 0. Final decisions (owner)
+| Topic | Decision |
+|---|---|
+| Third six | After two sixes in a row the next roll is drawn from 1-5 (a third six cannot happen). It is the only dice rule. |
+| Six with no legal move | The turn passes. |
+| Dice | Plain secure RNG: Android `SecureRandom.nextInt(6)+1` via the native bridge (browser fallback: `crypto.getRandomValues`). Nothing on the board can influence a roll. |
+| Seats | Strictly 4 seats. 1-4 humans; bots fill the rest (max 3). Seats numbered B-style: Seat 1 top-left, then clockwise. |
+| Colours | Fixed stock colours by corner: Seat 1 Red (TL), Seat 2 Green (TR), Seat 3 Yellow (BR), Seat 4 Blue (BL). Setup shows corner + colour for every seat. |
+| Board | Flat classic board, tokens move clockwise; route 56 steps (51 ring + 5 lane + finish). |
+| Match end | Completes when 3 players have finished; the 4th is ranked last. |
+| Bots | One built-in hardest bot, no difficulty setting. It only chooses which token to move; permanent Bot 1-3 profiles with editable name/avatar and normal statistics. |
+| House rules | No toggles. Rules are fixed (B's rules). |
+| Dice placement | One die per player panel (4 dice), on the inner edge; only the active player's die is lit. |
+| Avatars | Squircles; 15 built-in + gallery photo (drag + zoom crop). Progress bar = % of route travelled. |
+| Emotes | Removed. Celebrations kept (confetti, victory banner, capture ring). |
+| Themes | 6 themes x Light/Dark/System; glass: none / frosted / liquid with blur, transparency, refraction and progressive blur. |
+| Statistics | Dashboard with leaderboard (humans + bots together), matchups, dice analytics. No export. Reset keeps identity. |
+| Backup / restore | Removed for now. Local auto-save only (checksum + backup copy); Continue Match resumes the exact turn. |
+| Sound / animation | Synthesised effects + haptics + reduce motion; per-event hook for custom (meme) sounds. |
+| Screen | Xiaomi Pad 7 first (3:2, 344 PPI, canvas at full pixel density). Portrait locked; bottom bar hidden, status bar visible. |
+| Name | LUDO (`com.offlineludo`). |
 
 ## 1. Product summary and principles
 1. Fully offline, local-only 4-player Ludo for Android, tablet-first, portrait primary (landscape supported).

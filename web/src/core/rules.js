@@ -7,10 +7,12 @@ export const Phase = Object.freeze({ AwaitingRoll: 0, AwaitingMove: 1, GameOver:
 export const Extra = Object.freeze({ Six: 0, Capture: 1, Home: 2 });
 
 export const defaultRules = () => ({
-  extraRollOnSix: true, threeSixesForfeit: true, extraRollOnCapture: true, safeSquares: true, extraRollOnHome: true, autoMoveSingle: true,
+  extraRollOnSix: true, extraRollOnCapture: true, safeSquares: true, extraRollOnHome: true, autoMoveSingle: true, thirdSixRestricted: true,
 });
 
 export const RULE_KEYS = Object.keys(defaultRules());
+/** The rules the app plays by: fixed, no house-rule switches in the UI. */
+export const classicRules = defaultRules;
 
 export const countChangedRules = (r) => { const d = defaultRules(); return RULE_KEYS.filter((k) => !!r[k] !== d[k]).length; };
 
@@ -26,7 +28,6 @@ const ev = (kind, seat, token, from, to, otherSeat, otherToken, value) => ({ kin
 const E = {
   rolled: (seat, value) => ev('Rolled', seat, -1, 0, 0, -1, -1, value),
   noLegalMove: (seat, value) => ev('NoLegalMove', seat, -1, 0, 0, -1, -1, value),
-  threeSixes: (seat) => ev('ThreeSixesForfeit', seat, -1, 0, 0, -1, -1, 6),
   released: (seat, token) => ev('TokenReleased', seat, token, IN_BASE, 0, -1, -1, 0),
   moved: (seat, token, from, to) => ev('TokenMoved', seat, token, from, to, -1, -1, 0),
   captured: (seat, token, vSeat, vToken, vProgress, ring) => ev('TokenCaptured', seat, token, vProgress, IN_BASE, vSeat, vToken, ring),
@@ -42,10 +43,12 @@ const move = (token, from, to, captureCount, capturedProgress) => ({
   isRelease: from === IN_BASE, reachesHome: to === HOME, isCapture: captureCount > 0,
 });
 
-export function makeConfig(activeSeats, rules) {
+export function makeConfig(activeSeats, rules, startSeat) {
   if (!Array.isArray(activeSeats) || activeSeats.length !== SEATS) throw new Error('Exactly 4 seat flags required.');
   if (activeSeats.filter(Boolean).length < 2) throw new Error('At least 2 seats must be active.');
-  return { activeSeats: activeSeats.map(Boolean), rules: normalizeRules(rules) };
+  const cfg = { activeSeats: activeSeats.map(Boolean), rules: normalizeRules(rules) };
+  if (startSeat !== undefined) cfg.startSeat = startSeat;
+  return cfg;
 }
 
 export class LudoGame {
@@ -56,7 +59,7 @@ export class LudoGame {
     this.progress = new Array(SEATS * TOKENS).fill(IN_BASE);
     this.finishOrder = [];
     this.legalMoves = [];
-    this.currentSeat = this.active.indexOf(true);
+    this.currentSeat = Number.isInteger(c.startSeat) && this.active[c.startSeat] ? c.startSeat : this.active.indexOf(true);
     this.phase = Phase.AwaitingRoll;
     this.lastRoll = 0;
     this.consecutiveSixes = 0;
@@ -67,6 +70,8 @@ export class LudoGame {
   getProgress(seat, token) { return this.progress[tokenSlot(seat, token)]; }
   getRank(seat) { return this.finishOrder.indexOf(seat) + 1; }
   tokensHome(seat) { let n = 0; for (let t = 0; t < TOKENS; t++) if (this.getProgress(seat, t) === HOME) n++; return n; }
+  /** True when the NEXT roll must come from 1-5 (the player has just rolled two sixes in a row). */
+  mustRestrictRoll() { return this.rules.thirdSixRestricted && this.phase === Phase.AwaitingRoll && this.consecutiveSixes >= 2; }
   isLegalToken(token) { return this.phase === Phase.AwaitingMove && this.legalMoves.some((m) => m.token === token); }
 
   // ------------------------------------------------------------ actions
@@ -77,16 +82,14 @@ export class LudoGame {
     if (roll.seat !== this.currentSeat) throw new Error('Roll belongs to a different seat.');
     if (!(roll.value >= 1 && roll.value <= 6)) throw new Error('Roll value must be 1..6.');
 
+    // Ludo rule: no more than two sixes in a row. The dice service draws the roll after two sixes from 1-5, so a third six
+    // can never reach the engine; this check is the engine's own guarantee of that.
+    if (this.mustRestrictRoll() && roll.value === 6) throw new Error('A third consecutive six is not possible.');
+
     const events = [];
     this.lastRoll = roll.value;
     events.push(E.rolled(this.currentSeat, this.lastRoll));
-
     this.consecutiveSixes = this.lastRoll === 6 ? this.consecutiveSixes + 1 : 0;
-    if (this.rules.threeSixesForfeit && this.consecutiveSixes >= 3) {
-      events.push(E.threeSixes(this.currentSeat));
-      this._advanceTurn(events);
-      return events;
-    }
 
     this._computeLegalMoves();
     if (this.legalMoves.length === 0) {
@@ -253,7 +256,7 @@ export class LudoGame {
         }
       if (!Number.isInteger(s.phase) || s.phase < 0 || s.phase > 2) return false;
       if (!Number.isInteger(s.currentSeat) || s.currentSeat < 0 || s.currentSeat >= SEATS || !s.activeSeats[s.currentSeat]) return false;
-      if (!Number.isInteger(s.consecutiveSixes) || s.consecutiveSixes < 0 || (s.rules.threeSixesForfeit && s.consecutiveSixes > 2)) return false;
+      if (!Number.isInteger(s.consecutiveSixes) || s.consecutiveSixes < 0 || (s.rules.thirdSixRestricted && s.consecutiveSixes > 2)) return false;
       if (s.phase === Phase.AwaitingMove && !(s.lastRoll >= 1 && s.lastRoll <= 6)) return false;
       const seen = new Set();
       for (const seat of s.finishOrder) {

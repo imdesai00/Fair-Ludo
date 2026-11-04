@@ -1,36 +1,28 @@
 // Runs one match: turn loop, input lock, animation. The dice are drawn by DiceService BEFORE the cosmetic roll animation starts.
-import { LudoGame, makeConfig, Phase } from '../core/rules.js';
+import { LudoGame, makeConfig, Phase, classicRules } from '../core/rules.js';
 import { SEATS, TOKENS, tokenSlot, HOME, tokenPosition, IN_BASE } from '../core/board.js';
-import { createBot, Difficulty } from '../core/bots.js';
+import { createBot } from '../core/bots.js';
 import { clockSeed } from '../core/prng.js';
 import { sfx, buzz } from './audio.js';
-import { THEMES } from './theme.js';
+import { boardPalette, SEAT_COLORS } from './theme.js';
+import { SEAT_INFO } from '../core/seats.js';
 import { paintStatic, drawToken, toScreen, fromScreen } from './render.js';
 import { stackLayout } from './stack.js';
-import { botAvatar } from './avatars.js';
 
 const sleepReal = (ms) => new Promise((r) => setTimeout(r, ms));
 const FACE_CYCLE = [3, 5, 2, 6, 1, 4];       // fixed cosmetic tumble order, deliberately not random
 
-/** slots[seat] = {name, avatar, profileId} for human seats. Bots get fixed names/avatars. */
-export const defaultMatchPlayers = (mode, count, difficulty, slots) => {
-  const seatsFor = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] }[count];
-  const players = [null, null, null, null];
-  seatsFor.forEach((seat, i) => {
-    const bot = mode === 'bots' && i > 0;
-    players[seat] = bot ? { name: `Bot ${i}`, bot: true, difficulty, avatar: botAvatar(i), profileId: null }
-      : { name: slots[seat].name, bot: false, difficulty, avatar: slots[seat].avatar, profileId: slots[seat].profileId || null };
-  });
-  return players;
-};
-
 export class MatchController {
+  /** match = {players: [4 x null | {id, name, avatar, bot, seatNo}], mstats?}  (indexed by ENGINE seat) */
   constructor(app, match, game) {
-    this.app = app; this.mode = match.mode; this.players = match.players;
-    this.game = game || new LudoGame(makeConfig(this.players.map(Boolean), app.data.settings.rules));
-    this.bots = this.players.map((p, i) => (p && p.bot ? createBot(p.difficulty, clockSeed() + i * 7919) : null));
-    this.pos = []; this.fx = []; this.highlight = []; this.alive = true; this.busy = true; this.waiter = null;
-    this.size = 0; this.staticCv = null; this.staticKey = ''; this.tNow = 0; this.shake = 0; this.over = false;
+    this.app = app; this.players = match.players;
+    const active = this.players.map(Boolean);
+    const first = SEAT_INFO.map((i) => i.engine).find((e) => active[e]);            // Seat 1 (top-left) starts, else the next clockwise
+    this.game = game || new LudoGame(makeConfig(active, classicRules(), first));
+    this.mstats = match.mstats || { seats: [0, 1, 2, 3].map(() => ({ captures: 0, captured: 0, home: 0 })), cap: {} };
+    this.bots = this.players.map((p, i) => (p && p.bot ? createBot(clockSeed() + i * 7919) : null));
+    this.pos = []; this.fx = []; this.highlight = []; this.alive = true; this.busy = true; this.waiter = null; this.paused = false;
+    this.size = 0; this.staticCv = null; this.staticKey = ''; this.tNow = 0; this.shake = 0; this.over = false; this.rings = [];
     this.syncPositions();
   }
 
@@ -78,14 +70,16 @@ export class MatchController {
         if (!auto) { app.ui.dieReady(seat, true); await this.waitInput('roll'); if (!this.alive) return; }
         else { await this.sleep(bot ? 520 : 200); if (!this.alive) return; }
         this.busy = true; app.ui.dieReady(seat, false);
-        const roll = app.dice.roll(seat);              // <- the value is final here; everything below is presentation
+        const restricted = g.mustRestrictRoll();           // Ludo: no third six, so after two sixes the draw is 1-5
+        const roll = app.dice.roll(seat, p.id, restricted);   // <- the value is final here; everything below is presentation
+        if (restricted) { app.ui.toast('Two sixes in a row: this roll is 1-5', seat); sfx.restricted(); }
         await app.ui.rollDie(seat, roll.value);
         if (!this.alive) return;
         await this.play(g.applyRoll(roll));
       } else {
         this.highlight = g.legalMoves.map((m) => m.token);
         let token;
-        if (auto) { await this.sleep(420); token = (bot || (this.autoBot ||= createBot(Difficulty.Hard, 99))).chooseToken(g); }
+        if (auto) { await this.sleep(420); token = (bot || (this.autoBot ||= createBot(99))).chooseToken(g); }
         else { this.busy = false; app.ui.hint('Tap a glowing token'); token = await this.waitInput('token'); if (token === null) return; }
         if (!this.alive) return;
         this.busy = true; this.highlight = [];
@@ -100,14 +94,12 @@ export class MatchController {
 
   // ---------------------------------------------------------------- event playback
   async play(events) {
-    const { app } = this, st = app.data.stats;
+    const { app } = this, ms = this.mstats;
     for (const e of events) {
       if (!this.alive) return;
-      const human = this.players[e.seat] && !this.players[e.seat].bot;
       switch (e.kind) {
-        case 'Rolled': if (e.value === 6) st.sixes++; sfx.land(e.value); await this.sleep(160); break;
-        case 'NoLegalMove': app.ui.toast('No move', e.seat); await this.sleep(480); break;
-        case 'ThreeSixesForfeit': app.ui.toast('Three sixes - turn lost', e.seat); sfx.forfeit(); await this.sleep(700); break;
+        case 'Rolled': e.value === 6 ? sfx.six() : sfx.land(e.value); await this.sleep(160); break;
+        case 'NoLegalMove': app.ui.toast('No move', e.seat); sfx.noMove(); await this.sleep(480); break;
         case 'TokenReleased': {
           sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot]; from.moving = true;
           await this.tween(260, (k) => { from.x += (to.x - from.x) * k; from.y += (to.y - from.y) * k; from.lift = Math.sin(k * Math.PI) * 10; });
@@ -115,19 +107,19 @@ export class MatchController {
         }
         case 'TokenMoved': await this.walk(e.seat, e.token, e.from, e.to); break;
         case 'TokenCaptured': {
-          sfx.capture(); this.shake = 1; if (human) st.captures++; const vh = this.players[e.otherSeat] && !this.players[e.otherSeat].bot; if (vh) st.timesCaptured++;
+          sfx.capture(); this.shake = 1; ms.seats[e.seat].captures++; ms.seats[e.otherSeat].captured++;
+          const key = `${e.seat}>${e.otherSeat}`; ms.cap[key] = (ms.cap[key] || 0) + 1;
           const slot = tokenSlot(e.otherSeat, e.otherToken), p = this.pos[slot]; p.moving = true; const back = tokenPosition(e.otherSeat, e.otherToken, IN_BASE);
-          this.burst(p.x, p.y, THEMES[app.data.settings.theme].seats[e.otherSeat], 14);
+          this.burst(p.x, p.y, SEAT_COLORS[e.otherSeat], 14); this.ring(p.x, p.y);
           await this.tween(380, (k) => { p.x += (back.x - p.x) * k; p.y += (back.y - p.y) * k; p.lift = Math.sin(k * Math.PI) * 26; });
           p.lift = 0; p.moving = false; break;
         }
         case 'TokenReachedHome': {
-          sfx.home(); if (human) st.tokensHome++; const p = this.pos[tokenSlot(e.seat, e.token)];
-          this.burst(p.x, p.y, THEMES[app.data.settings.theme].seats[e.seat], 20); await this.sleep(350); break;
+          sfx.home(); ms.seats[e.seat].home++; const p = this.pos[tokenSlot(e.seat, e.token)];
+          this.burst(p.x, p.y, SEAT_COLORS[e.seat], 20); await this.sleep(350); break;
         }
-        case 'PlayerFinished': sfx.win(); app.ui.toast(`${this.players[e.seat].name} finished #${e.value}`, e.seat); this.confetti(); await this.sleep(900); break;
+        case 'PlayerFinished': sfx.finish(); app.ui.banner(`${this.players[e.seat].name} finished #${e.value}`, e.seat); this.confetti(); await this.sleep(1100); break;
         case 'ExtraRoll': app.ui.toast(['Six! Roll again', 'Capture! Roll again', 'Home! Roll again'][e.value] || 'Roll again', e.seat); await this.sleep(420); break;
-        case 'TurnChanged': break;
         default: break;
       }
     }
@@ -149,15 +141,17 @@ export class MatchController {
   burst(x, y, color, n) {
     for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + (i % 3) * 0.2, v = 0.06 + (i % 5) * 0.018; this.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, color, r: 0.12 + (i % 3) * 0.05 }); }
   }
-  confetti() { const t = THEMES[this.app.data.settings.theme]; for (let i = 0; i < 36; i++) this.burst(7 + (i % 5) - 2, 7 + ((i * 3) % 5) - 2, t.seats[i % 4], 1); }
+  confetti() { for (let i = 0; i < 60; i++) this.burst(7 + (i % 7) - 3, 7 + ((i * 3) % 7) - 3, SEAT_COLORS[i % 4], 1); }
+  /** Expanding ring where a capture happened. */
+  ring(x, y) { this.rings.push({ x, y, t: 0 }); }
 
   // ---------------------------------------------------------------- drawing
   draw(canvas, dt) {
-    const dpr = Math.min(2.5, globalThis.devicePixelRatio || 1), size = Math.round(canvas.clientWidth);
+    const dpr = Math.min(3.5, globalThis.devicePixelRatio || 1), size = Math.round(canvas.clientWidth);
     if (size < 40) return;
     if (canvas.width !== Math.round(size * dpr)) { canvas.width = canvas.height = Math.round(size * dpr); }
     this.size = size; this.tNow += dt;
-    const theme = THEMES[this.app.data.settings.theme], key = `${size}|${dpr}|${this.app.data.settings.theme}|${this.players.map(Boolean)}`;
+    const theme = boardPalette(), key = `${size}|${dpr}|${this.players.map(Boolean)}`;
     if (key !== this.staticKey) { this.staticCv = paintStatic(size, theme, dpr, this.players.map(Boolean)); this.staticKey = key; }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, size, size);
@@ -194,6 +188,8 @@ export class MatchController {
       const bob = hl ? Math.abs(Math.sin(this.tNow * 0.008)) * c * 0.18 : 0;
       drawToken(ctx, ox, oy, c * 0.36, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc);
     }
+    this.rings = this.rings.filter((r) => r.t < 1);
+    for (const r of this.rings) { r.t += dt / 520; const q = toScreen(size, r.x, r.y); ctx.beginPath(); ctx.arc(q.x, q.y, c * (0.4 + r.t * 1.8), 0, 7); ctx.globalAlpha = Math.max(0, 1 - r.t); ctx.lineWidth = c * 0.16 * (1 - r.t) + 1; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1; }
     this.fx = this.fx.filter((f) => f.life > 0);
     for (const f of this.fx) {
       f.x += f.vx * dt / 16; f.y += f.vy * dt / 16; f.vy -= 0.0016 * dt / 16; f.life -= dt / 800;

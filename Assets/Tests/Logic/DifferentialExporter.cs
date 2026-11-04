@@ -52,7 +52,7 @@ namespace Ludo.Logic.Tests
                     int players = 2 + (mask + rep) % 3;
                     var rules = new RuleSettings
                     {
-                        ExtraRollOnSix = (mask & 1) != 0, ThreeSixesForfeit = (mask & 2) != 0, ExtraRollOnCapture = (mask & 4) != 0,
+                        ExtraRollOnSix = (mask & 1) != 0, ThreeSixesForfeit = false, ExtraRollOnCapture = (mask & 4) != 0,
                         SafeSquares = (mask & 8) != 0, ExtraRollOnHome = (mask & 16) != 0, AutoMoveSingle = (mask & 32) != 0
                     };
                     var cfg = MatchConfig.ForPlayerCount(players, rules);
@@ -66,6 +66,7 @@ namespace Ludo.Logic.Tests
                         if (g.Phase == GamePhase.AwaitingRoll)
                         {
                             int v = rng.Next(1, 7);
+                            if (g.ConsecutiveSixes >= 2 && v == 6) v = rng.Next(1, 6);   // the web app draws 1-5 after two sixes (no third six)
                             events = g.ApplyRoll(T.R(g.CurrentSeat, v));
                             input = $"[\"roll\",{v}]";
                         }
@@ -93,7 +94,7 @@ namespace Ludo.Logic.Tests
                 var bot = BotFactory.Create(BotDifficulty.Hard, seed);
                 for (int step = 0; step < 400 && g.Phase != GamePhase.GameOver; step++)
                 {
-                    if (g.Phase == GamePhase.AwaitingRoll) { g.ApplyRoll(T.R(g.CurrentSeat, rng.Next(1, 7))); continue; }
+                    if (g.Phase == GamePhase.AwaitingRoll) { int v = rng.Next(1, 7); if (g.ConsecutiveSixes >= 2 && v == 6) v = rng.Next(1, 6); g.ApplyRoll(T.R(g.CurrentSeat, v)); continue; }
                     if (step % 3 == 0)
                     {
                         var scores = g.LegalMoves.Select(m => $"[{m.Token},{F(MoveEvaluator.Score(g, m, true))},{F(MoveEvaluator.Score(g, m, false))}]");

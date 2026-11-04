@@ -22,7 +22,7 @@ test('engine matches C# event for event across all rule combinations', opts, () 
   data.games.forEach((game, gi) => {
     const g = new LudoGame(makeConfig(game.activeSeats, game.rules));
     game.steps.forEach((s, si) => {
-      const ev = s.in[0] === 'roll' ? g.applyRoll(mintRoll(g.currentSeat, s.in[1])) : g.applyMove(s.in[1]);
+      const ev = s.in[0] === 'roll' ? g.applyRoll(mintRoll(g.currentSeat, s.in[1], g.mustRestrictRoll())) : g.applyMove(s.in[1]);
       assert.deepEqual(ev.map(evArr), s.events, `game ${gi} step ${si} events`);
       assert.deepEqual(state(g), s.state, `game ${gi} step ${si} state`);
       steps++;

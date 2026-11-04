@@ -1,5 +1,4 @@
 // Fairness report: chi-square goodness-of-fit of the observed face counts against a uniform die (5 degrees of freedom).
-import { faceCount, totalRolls } from './dice.js';
 
 /** Regularised upper incomplete gamma Q(a, x) via series / continued fraction. */
 function gammaQ(a, x) {
@@ -33,15 +32,23 @@ export const chiSquareP = (stat, dof = 5) => gammaQ(dof / 2, stat / 2);
 export const Verdict = Object.freeze({ NotEnoughData: 'NotEnoughData', Consistent: 'Consistent', Unusual: 'Unusual', VeryUnusual: 'VeryUnusual' });
 export const MIN_ROLLS = 60;
 
-export function fairnessReport(stats) {
-  const n = totalRolls(stats);
-  const counts = [1, 2, 3, 4, 5, 6].map((f) => faceCount(stats, f));
-  if (n < MIN_ROLLS) return { total: n, counts, chiSquare: 0, p: 1, verdict: Verdict.NotEnoughData };
+/** Report over a dice record (see dice.js). The chi-square uses ordinary 1-6 rolls only; the 1-5 rolls forced after two sixes are
+ *  counted and shown separately because by rule they can never be a six. */
+export function fairnessReport(rec) {
+  const counts = rec.faces.slice();
+  const n = counts.reduce((a, b) => a + b, 0);
+  const restricted = rec.restricted.reduce((a, b) => a + b, 0);
+  const all = counts.map((c, i) => c + (rec.restricted[i] || 0));
+  const total = n + restricted;
+  const mean = total ? all.reduce((s, c, i) => s + c * (i + 1), 0) / total : 0;
+  let median = 0; { let acc = 0; for (let i = 0; i < 6 && total; i++) { acc += all[i]; if (acc >= total / 2) { median = i + 1; break; } } }
+  const base = { total, ordinary: n, restricted, counts, all, mean, median, longestGap: rec.longestGap };
+  if (n < MIN_ROLLS) return { ...base, chiSquare: 0, p: 1, verdict: Verdict.NotEnoughData };
   const expected = n / 6;
   const chi = counts.reduce((s, c) => s + ((c - expected) ** 2) / expected, 0);
   const p = chiSquareP(chi);
   const verdict = p < 0.001 ? Verdict.VeryUnusual : p < 0.01 ? Verdict.Unusual : Verdict.Consistent;
-  return { total: n, counts, chiSquare: chi, p, verdict };
+  return { ...base, chiSquare: chi, p, verdict };
 }
 
-export const EXPLAINER = 'Every roll is independent. Streaks happen in real randomness.';
+export const EXPLAINER = 'Every roll is a plain random draw. The one Ludo rule: after two sixes in a row, the next roll is 1-5.';

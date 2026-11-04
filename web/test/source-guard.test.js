@@ -15,7 +15,7 @@ test('Math.random is banned everywhere', () => {
 test('only dice.js uses crypto.getRandomValues and only dice.js mints rolls', () => {
   for (const f of files) {
     const s = strip(fs.readFileSync(f, 'utf8')), r = rel(f);
-    if (r !== 'core/dice.js') assert.ok(!/getRandomValues/.test(s), `${r} touches the CSPRNG`);
+    if (r !== 'core/dice.js') assert.ok(!/getRandomValues|secureInt\(|AndroidBridge\.secureInt/.test(s), `${r} touches the dice RNG`);
     if (r !== 'core/dice.js' && r !== 'core/rolltoken.js') assert.ok(!/mintRoll/.test(s), `${r} mints rolls`);
   }
 });

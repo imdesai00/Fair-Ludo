@@ -4,8 +4,9 @@
 
 const ISSUED = new WeakSet();
 
-export function mintRoll(seat, value) {
-  const roll = Object.freeze({ seat, value });
+/** `restricted` marks a roll drawn from 1-5 because the player had just rolled two sixes. */
+export function mintRoll(seat, value, restricted = false) {
+  const roll = Object.freeze({ seat, value, restricted: !!restricted });
   ISSUED.add(roll);
   return roll;
 }

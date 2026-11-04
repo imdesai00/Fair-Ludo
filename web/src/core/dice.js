@@ -1,63 +1,73 @@
 // The ONE dice service. Every roll in the game - human or bot - comes from here.
-//  * Uniform and unbiased: crypto.getRandomValues + rejection sampling (no modulo bias).
-//  * Never Math.random, never a seeded PRNG, not injectable.
-//  * Nothing but the seat goes in, and the seat is used only for bookkeeping AFTER the value is drawn.
+//  * It is a plain random draw: no weighting, no memory, nothing about the board (captures, scores, who is near whom,
+//    who is losing) is ever passed in. The only input is a seat number, used for bookkeeping AFTER the value is drawn.
+//  * On Android the number comes from java.security.SecureRandom.nextInt (through the native bridge); in a browser (tests,
+//    previews) it comes from crypto.getRandomValues with rejection sampling so every face is exactly equally likely.
+//  * Ludo's only restriction: after two sixes in a row the next roll is drawn from 1-5 (a third six is not allowed).
 import { mintRoll } from './rolltoken.js';
-import { SEATS } from './board.js';
 
-const LIMIT = Math.floor(0x100000000 / 6) * 6;   // values >= LIMIT are rejected so 0..5 are exactly equally likely
-const buffer = new Uint32Array(16);
-let cursor = buffer.length;
+const LIMIT = Math.floor(0x100000000 / 6) * 6;
+const buf = new Uint32Array(16);
+let cursor = buf.length;
 
-function nextUint32() {
-  if (cursor >= buffer.length) { globalThis.crypto.getRandomValues(buffer); cursor = 0; }
-  return buffer[cursor++];
+function browserInt(n) {                      // uniform 0..n-1 for n in 2..6, no modulo bias
+  const limit = Math.floor(0x100000000 / n) * n;
+  for (;;) {
+    if (cursor >= buf.length) { globalThis.crypto.getRandomValues(buf); cursor = 0; }
+    const v = buf[cursor++];
+    if (v < limit) return v % n;
+  }
 }
 
-/** 1..6, uniform. */
-export function drawFace() {
-  let v;
-  do { v = nextUint32(); } while (v >= LIMIT);
-  return (v % 6) + 1;
+/** Uniform integer in [0, n). Native SecureRandom when running inside the app. */
+export function secureInt(n) {
+  const bridge = globalThis.AndroidBridge;
+  if (bridge && typeof bridge.secureInt === 'function') {
+    const v = bridge.secureInt(n);
+    if (Number.isInteger(v) && v >= 0 && v < n) return v;
+  }
+  return browserInt(n);
 }
+
+export const drawFace = (max = 6) => secureInt(max) + 1;
+void LIMIT;
 
 // ---------------------------------------------------------------- statistics (write-only from the game's point of view)
+/** One record per player (profile id). faces = ordinary 1-6 rolls, restricted = rolls forced into 1-5 after two sixes. */
+export const newDiceRecord = () => ({ faces: [0, 0, 0, 0, 0, 0], restricted: [0, 0, 0, 0, 0], longestGap: 0, currentGap: 0 });
 
-export function newDiceStatsData() {
-  return { seatFaceCounts: new Array(SEATS * 6).fill(0), longestSixGap: new Array(SEATS).fill(0), currentSixGap: new Array(SEATS).fill(0) };
+export function normalizeDiceRecord(d) {
+  const fix = (a, n) => (Array.isArray(a) && a.length === n && a.every((x) => Number.isFinite(x) && x >= 0) ? a.map(Math.floor) : new Array(n).fill(0));
+  const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  return { faces: fix(d && d.faces, 6), restricted: fix(d && d.restricted, 5), longestGap: num(d && d.longestGap), currentGap: num(d && d.currentGap) };
 }
 
-export function normalizeDiceStats(d) {
-  const fix = (a, n) => (Array.isArray(a) && a.length === n && a.every((x) => Number.isFinite(x) && x >= 0) ? a : new Array(n).fill(0));
-  return { seatFaceCounts: fix(d && d.seatFaceCounts, SEATS * 6), longestSixGap: fix(d && d.longestSixGap, SEATS), currentSixGap: fix(d && d.currentSixGap, SEATS) };
-}
+export const recordTotal = (r) => r.faces.reduce((a, b) => a + b, 0) + r.restricted.reduce((a, b) => a + b, 0);
+export const sumRecords = (list) => {
+  const t = newDiceRecord();
+  for (const r of list) { for (let i = 0; i < 6; i++) t.faces[i] += r.faces[i]; for (let i = 0; i < 5; i++) t.restricted[i] += r.restricted[i]; t.longestGap = Math.max(t.longestGap, r.longestGap); }
+  return t;
+};
 
-export const faceCount = (d, face) => { let s = 0; for (let seat = 0; seat < SEATS; seat++) s += d.seatFaceCounts[seat * 6 + face - 1]; return s; };
-export const seatFaceCount = (d, seat, face) => d.seatFaceCounts[seat * 6 + face - 1];
-export const totalRolls = (d) => d.seatFaceCounts.reduce((a, b) => a + b, 0);
-export const seatTotalRolls = (d, seat) => { let s = 0; for (let f = 1; f <= 6; f++) s += d.seatFaceCounts[seat * 6 + f - 1]; return s; };
-export const facePercent = (d, face) => { const t = totalRolls(d); return t === 0 ? 0 : (100 * faceCount(d, face)) / t; };
-
-function record(d, seat, face) {
-  d.seatFaceCounts[seat * 6 + face - 1]++;
-  if (face === 6) d.currentSixGap[seat] = 0;
-  else { const g = ++d.currentSixGap[seat]; if (g > d.longestSixGap[seat]) d.longestSixGap[seat] = g; }
+function record(r, face, restricted) {
+  if (restricted) r.restricted[face - 1]++; else r.faces[face - 1]++;
+  if (face === 6) r.currentGap = 0;
+  else { r.currentGap++; if (r.currentGap > r.longestGap) r.longestGap = r.currentGap; }
 }
 
 export class DiceService {
-  /** @param lifetime the persisted lifetime counters (mutated in place); session counters start at zero. */
-  constructor(lifetime) {
-    this.lifetime = lifetime || newDiceStatsData();
-    this.session = newDiceStatsData();
-  }
+  /** @param lifetime {[playerId]: record}, mutated in place; session records start empty. */
+  constructor(lifetime) { this.lifetime = lifetime || {}; this.session = {}; }
 
-  resetSession() { this.session = newDiceStatsData(); }
+  resetSession() { this.session = {}; }
 
-  roll(seat) {
-    if (!Number.isInteger(seat) || seat < 0 || seat >= SEATS) throw new RangeError('seat');
-    const value = drawFace();                 // the value is fixed here; any animation afterwards is cosmetic
-    record(this.session, seat, value);
-    record(this.lifetime, seat, value);
-    return mintRoll(seat, value);
+  /** @param seat engine seat (bookkeeping only)  @param key player id for statistics  @param restricted draw from 1-5 */
+  roll(seat, key, restricted = false) {
+    if (!Number.isInteger(seat) || seat < 0 || seat > 3) throw new RangeError('seat');
+    const value = drawFace(restricted ? 5 : 6);          // the value is fixed here; any animation afterwards is cosmetic
+    const id = String(key || `seat${seat}`);
+    record(this.session[id] ||= newDiceRecord(), value, restricted);
+    record(this.lifetime[id] ||= newDiceRecord(), value, restricted);
+    return mintRoll(seat, value, restricted);
   }
 }

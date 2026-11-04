@@ -4,8 +4,6 @@ import { SEATS, TOKENS, IN_BASE, HOME, LAST_RING, TRACK, isOnRing, isInHomeColum
 import { Phase } from './rules.js';
 import { mulberry32 } from './prng.js';
 
-export const Difficulty = Object.freeze({ Easy: 0, Medium: 1, Hard: 2 });
-
 const CAPTURE_BASE = 60, HOME_BONUS = 70, ENTER_COLUMN = 35, RELEASE_BONUS = 40, SAFE_LANDING = 20, DANGER_WEIGHT = 1.3, THREAT_BONUS = 4, TEMPO = 8;
 
 const popCount = (v) => { let n = 0; while (v) { v &= v - 1; n++; } return n; };
@@ -69,37 +67,20 @@ function require(view) {
   if (!view || view.phase !== Phase.AwaitingMove || view.legalMoves.length === 0) throw new Error('Bot asked to choose with no legal moves.');
 }
 
-function bestScored(view, rng, considerThreats) {
+function bestScored(view, rng) {
   const moves = view.legalMoves;
   let best = -1, bestScore = -Infinity, ties = 0;
   for (let i = 0; i < moves.length; i++) {
-    const s = scoreMove(view, moves[i], considerThreats);
+    const s = scoreMove(view, moves[i], true);
     if (s > bestScore + 1e-4) { bestScore = s; best = i; ties = 1; }
     else if (Math.abs(s - bestScore) <= 1e-4 && rng.int(++ties) === 0) best = i;      // reservoir tie-break
   }
   return moves[best].token;
 }
 
-const randomLegal = (view, rng) => view.legalMoves[rng.int(view.legalMoves.length)].token;
-
-/** @returns {{chooseToken(view): number}} */
-export function createBot(difficulty, seed) {
+/** The one and only bot: always the strongest one-ply choice (capture, finish, danger, safety, progress, threat).
+ *  It only picks WHICH token to move. Its randomness (tie-breaks) is a separate generator and has nothing to do with the dice. */
+export function createBot(seed) {
   const rng = mulberry32(seed >>> 0);
-  switch (difficulty) {
-    case Difficulty.Easy:      // mostly random: takes a capture it sees only 1 time in 6
-      return { chooseToken(view) {
-        require(view);
-        if (rng.int(6) === 0) { const c = view.legalMoves.find((m) => m.isCapture); if (c) return c.token; }
-        return randomLegal(view, rng);
-      } };
-    case Difficulty.Medium:    // greedy on captures / progress / home, blind to danger, fumbles a quarter of the time
-      return { chooseToken(view) {
-        require(view);
-        if (rng.int(4) === 0) return randomLegal(view, rng);
-        return bestScored(view, rng, false);
-      } };
-    case Difficulty.Hard:      // scores every move on capture, progress, safety and threat
-      return { chooseToken(view) { require(view); return bestScored(view, rng, true); } };
-    default: throw new RangeError('difficulty');
-  }
+  return { chooseToken(view) { require(view); return bestScored(view, rng); } };
 }
