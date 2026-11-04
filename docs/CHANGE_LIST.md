@@ -26,8 +26,8 @@ Status key: [ ] to do, [-] decided not to do.
 - [ ] D4. **In-app sound manager** (Sound & Feedback): add sounds from the device to any event; **up to 8 per event, each up to 5 s and 2 MB**; **one is picked at random each time and never the same twice in a row**; preview and delete. **As soon as an event has a custom sound, only custom sounds play for it and the built-in one stops.** If all custom sounds are removed, the chosen built-in variant plays again. Meme clips are added directly in the app (no rebuild). Library stored on the device.
 - [ ] D5. **Settings (Sound & Feedback):**
   - **Game sound** on/off + **volume slider** (when on). Built-in sounds are made **louder (about 2.5x)**; the slider controls the final level, so the owner can bring it down. Defaults: on, 80%.
-  - **Music** on/off + **volume slider** (when on). Default level 40%.
-- [ ] D6. **Music: ONE built-in background music** (generated on the device, seamless loop). **No own-music tracks, no loop choice** (owner plays his own music in other apps). Music ducks briefly under kill/win sounds. Style and default on/off still to confirm (open questions).
+  - **Music** on/off + **volume slider** (when on). **Default: off**; it only plays if switched on in settings.
+- [ ] D6. **Music: ONE built-in calm background music** (generated on the device, seamless loop). No own tracks, no loop choice, **no ducking and no audio-focus handling**: music and game sounds simply play together. Plays on menus and in the game (also while paused); stops when the app goes to the background.
 
 ## E. Platform
 - [ ] E1. Remove the **Vibration** setting and the **VIBRATE permission** (Pad 7 has no vibration motor). The app then needs no permissions.
@@ -42,8 +42,5 @@ Status key: [ ] to do, [-] decided not to do.
 - [ ] G1. **Remind the owner:** backup/restore was removed. Uninstalling or clearing app data wipes profiles, stats, history, the saved match and (once D4 exists) the custom sound library. Revisit an export/import file.
 - [-] G2. Seat rotation: not needed.
 
-## H. Open questions (waiting for the owner)
-- H1. **Music style** for the single built-in track (calm ambient, or upbeat game loop?).
-- H2. Music plays on menus and in the game, keeps playing quieter while paused, and stops when the app goes to the background. OK?
-- H3. Music default **on or off**? The owner listens to other music apps; the game music would overlap with them. (Recommendation: default OFF, switch on in Sound & Feedback.)
-- Decided by default (owner said "anything works"/no objection): music ducking under kill/win sounds = yes; custom-sound library limit = 60 MB with a warning before it is full.
+## H. Open questions
+- None right now. (Custom sound clips keep the per-clip limits of 8 per event, 5 s and 2 MB each; there is **no total storage cap**.)
