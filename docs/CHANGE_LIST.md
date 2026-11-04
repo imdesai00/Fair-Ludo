@@ -15,16 +15,19 @@ Status key: [ ] to do, [-] decided not to do.
 
 ## C. Look
 - [ ] C1. **15 proper vector avatars (not emoji)**, drawn by me as original flat characters; Google Play Games avatars are a style reference only. Bots get default ones. Photo avatars stored at 256 px.
-- [ ] C2. **Softer colours:** comparison image A (current) / B (-15%) / C (-30%) shown to the owner; **waiting for the owner's pick**. Tokens stay vivid. (Note: yellow turns khaki at C.)
+- [ ] C2. **Softer colours: option B chosen** (yards, lanes, arrows, start cells and centre triangles at **-15% saturation**; tokens stay fully vivid; yellow handled so it does not turn khaki).
 - [ ] C3. **Sharper for the Pad 7 (up to 3.2K):** full-density canvas (already), 256 px photos, vector avatars, crisp icons.
 - [-] C4. No 3D board. No colour-blind work. No phone-layout work.
 
-## D. Sound (revised)
+## D. Sound (final)
 - [ ] D1. Rename the sound event **capture -> kill** (file name `kill.mp3`).
-- [ ] D2. **Events with sound slots** (all kept): Dice roll, Six, Token step, Token out, Kill, Killed token lands in yard, Token home, Player finished, Victory, No move, Two sixes in a row, Turn change, Button click.
-- [ ] D3. **Built-in defaults:** every event keeps built-in sounds; there are **3-4 built-in variants per event** and the owner **chooses the variant in the app**. If no custom sound is added, the chosen built-in variant plays.
-- [ ] D4. **In-app sound manager** (Sound & Feedback): add sounds from the device to any event; **up to 8 per event, each up to 5 s and 2 MB**; **one is picked at random each time and never the same twice in a row**; preview and delete. A custom sound replaces the built-in one for that event (built-in plays again if all custom sounds are removed). Meme clips are added directly in the app (no rebuild).
-- [ ] D5. **Settings:** separate **Music on/off** and **Game sound on/off**; when on, each has a **volume slider**. **Make the current sound louder** (it is too quiet now). Music source still to be confirmed (see open questions).
+- [ ] D2. **Events with sound slots** (all kept): Dice roll, Six, Token step, Token out, Kill, Killed token lands in yard, Token home, Player finished, Victory, No move, Two sixes in a row, Turn change, Button click. Sounds play for every player's actions, bots included.
+- [ ] D3. **Built-in sounds:** every event keeps **3-4 built-in variants** (Classic, Arcade, Soft, Cartoon). The owner **chooses the variant per event in the app**.
+- [ ] D4. **In-app sound manager** (Sound & Feedback): add sounds from the device to any event; **up to 8 per event, each up to 5 s and 2 MB**; **one is picked at random each time and never the same twice in a row**; preview and delete. **As soon as an event has a custom sound, only custom sounds play for it and the built-in one stops.** If all custom sounds are removed, the chosen built-in variant plays again. Meme clips are added directly in the app (no rebuild). Library stored on the device.
+- [ ] D5. **Settings (Sound & Feedback):**
+  - **Game sound** on/off + **volume slider** (when on). Built-in sounds are made **louder (about 2.5x)**; the slider controls the final level, so the owner can bring it down.
+  - **Music** on/off + **volume slider** (when on).
+- [ ] D6. **Music:** built-in generated ambient loops (3 to choose from) **and** the owner's own tracks added in the app. Details in open questions.
 
 ## E. Platform
 - [ ] E1. Remove the **Vibration** setting and the **VIBRATE permission** (Pad 7 has no vibration motor). The app then needs no permissions.
@@ -40,8 +43,7 @@ Status key: [ ] to do, [-] decided not to do.
 - [-] G2. Seat rotation: not needed.
 
 ## H. Open questions (waiting for the owner)
-- H1. Pick the colour option: A, B or C (C2).
-- H2. Music: built-in generated ambient loops (selectable) and/or the owner's own tracks added in the app?
-- H3. How much louder (default synth gain is roughly 0.05-0.18; proposal: about 2.5x, hardware volume still applies).
-- H4. Names/style of the 3-4 built-in variants per event (proposal: Classic, Arcade, Soft, Cartoon).
-- H5. When custom sounds exist for an event: automatic (proposal) or a per-event switch "use my sounds"?
+- H1. Music defaults: should **music** and **game sound** both start ON? (proposal: both on; music at 40%, game sound at 80%).
+- H2. Own music tracks: play them in **random order, looping**, plus choose "built-in loop N" or "my tracks"? Plays on menus and in the game? (proposal: yes to both; continues quieter while paused.)
+- H3. Music **ducking**: lower the music briefly while a kill / win sound plays. (proposal: yes.)
+- H4. Total storage limit for the custom sound/music library (proposal: 60 MB, with a warning before it is full).
