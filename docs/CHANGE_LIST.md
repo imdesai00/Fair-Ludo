@@ -62,3 +62,10 @@ Status key: [ ] to do, [-] decided not to do.
 - Celebration (fireworks, confetti, crown, winner avatar) then a detailed match leaderboard; pause Dice Fairness = this match only; Themes and Sound moved under Settings.
 - Performance: static board layer painted once, coin sprite cache, 30 fps idle / 60 fps animating, no panel blur over live wallpaper, loading screen that preloads sounds, avatars, dice and board art; native splash colour.
 - NOT implemented by decision: forced six after 7-10 stuck turns (pure RNG). REMINDER: backup/restore was removed earlier; uninstall or clear data wipes everything.
+
+## Round 5 - Build 2 (v1.4.0): complete UI revamp (includes everything in Build 1)
+- New shell: floating glass tab bar (Play/Resume, Profiles, Leaderboard, Stats, History) plus a separate round Settings button; new 3D LUDO logo with a coin O.
+- Leaderboard: sortable table (default wins per match), 12 columns: matches, wins, win/match, kills, deaths, kills/match, deaths/match, kill/death, #2, #3, lose, lose/match; avatars incl. bots.
+- Stats per player: matches/wins/kills, win breakdown (#1/#2/#3/lose), kills/deaths with K/D, overall dice fairness, who killed whom.
+- History = Matches + Dice fairness. Profiles = pastel cards, big avatars, achievement badges.
+- Themes: six brand-new themes (Sakura, Lagoon, Ember, Cocoa, Graphite, Citrus) x light/dark x none/frosted/liquid; blur, transparency and progressive-blur switch; two new live wallpapers (petals, embers).

@@ -16,6 +16,7 @@ import { boardPalette } from './ui/theme.js';
 setPaletteSource(boardPalette);
 import * as S from './ui/screens.js';
 import * as ST from './ui/stats.js';
+import * as T from './ui/tabs.js';
 import * as G from './ui/game.js';
 
 const $app = document.getElementById('app');
@@ -40,12 +41,12 @@ app.stopMatch = () => { if (app.match) { app.match.stop(); app.match = null; } c
 app.persistMatch = (m) => G.persistMatch(app, m);
 app.finishMatch = (m) => G.finishMatch(app, m);
 app.resetAllStats = () => { resetStats(app.data); app.dice.lifetime = app.data.dice; for (const id of Object.keys(app.data.dice)) app.data.dice[id] = { faces: [0, 0, 0, 0, 0, 0], restricted: [0, 0, 0, 0, 0], longestGap: 0, currentGap: 0 }; app.dice.resetSession(); app.persist(); };
-app.erase = () => { app.stopMatch(); library.clear(); app.data = defaultSave(); app.dice = new DiceService(app.data.dice); app.persist(); app.applySettings(); S.home(app); };
+app.erase = () => { app.stopMatch(); library.clear(); app.data = defaultSave(); app.dice = new DiceService(app.data.dice); app.persist(); app.applySettings(); T.play(app); };
 
 Object.assign(app.nav, {
-  home: () => S.home(app), setup: () => S.setup(app), profiles: (back) => S.profiles(app, back), profileEdit: (p, done, bot) => S.profileEdit(app, p, done, bot),
-  stats: (back) => ST.stats(app, back), fairness: (back, opts) => ST.fairness(app, back, opts), appearance: (back) => S.appearance(app, back), soundFeedback: (back) => S.soundFeedback(app, back),
-  settings: (back) => S.settings(app, back), history: () => S.history(app), startMatch: () => G.startMatch(app), resume: () => G.resume(app),
+  home: () => T.play(app), tab: (name) => T[name](app), profiles: () => T.profiles(app), leaderboard: () => T.leaderboard(app), setup: () => S.setup(app), profileEdit: (p, done, bot) => S.profileEdit(app, p, done, bot),
+  stats: () => T.stats(app), fairness: (back, opts) => ST.fairness(app, back, opts), appearance: (back) => S.appearance(app, back), soundFeedback: (back) => S.soundFeedback(app, back),
+  settings: (back) => S.settings(app, back), history: () => T.history(app), startMatch: () => G.startMatch(app), resume: () => G.resume(app),
 });
 
 initBackground(document.querySelector('#bg .bgart'), document.querySelector('#bg .bglive'), () => app.data.settings);

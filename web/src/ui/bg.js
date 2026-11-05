@@ -3,8 +3,8 @@ import { artSvg, ART_KINDS } from './art.js';
 import { LiveWallpaper, LIVE_KINDS } from './live.js';
 import { THEMES, resolveMode } from './theme.js';
 
-export const THEME_ART = ['crowns', 'city', 'mountains', 'forest', 'orbs', 'aurora'];            // each theme's signature picture
-export const THEME_LIVE = ['orbs', 'flow', 'snow', 'fireflies', 'stars', 'aurora'];              // and its signature live wallpaper
+export const THEME_ART = ['orbs', 'ocean', 'dunes', 'forest', 'city', 'mountains'];            // each theme's signature picture
+export const THEME_LIVE = ['petals', 'waves', 'embers', 'fireflies', 'stars', 'orbs'];              // and its signature live wallpaper
 
 let artEl = null, live = null, settings = null, inGame = false, rotation = 0, currentKind = 'plain';
 

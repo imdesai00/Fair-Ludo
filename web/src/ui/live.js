@@ -5,7 +5,7 @@ import { mix } from './art.js';
 
 import { LIVE_KINDS } from '../core/bgkinds.js';
 export { LIVE_KINDS };
-export const LIVE_NAMES = { aurora: 'Aurora', orbs: 'Bokeh', stars: 'Stars', snow: 'Snow', fireflies: 'Fireflies', waves: 'Waves', flow: 'Flow' };
+export const LIVE_NAMES = { aurora: 'Aurora', orbs: 'Bokeh', stars: 'Stars', snow: 'Snow', fireflies: 'Fireflies', waves: 'Waves', flow: 'Flow', petals: 'Petals', embers: 'Embers' };
 
 const base = (ctx, w, h, p, dark) => {
   const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -62,6 +62,34 @@ const SCENES = {
       ctx.fillStyle = dark ? '#ffffff' : mix(p.accent, '#ffffff', 0.4);
       for (const f of fl) { f.y += f.v * dt; f.x += Math.sin(t * 0.8 + f.sw) * 10 * dt; if (f.y > h + 6) { f.y = -6; f.x = rng() * w; } ctx.globalAlpha = f.a * (dark ? 0.9 : 0.8); ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill(); }
       ctx.globalAlpha = 1;
+    };
+  },
+  petals(w, h, p, dark, rng) {
+    const ps = Array.from({ length: 46 }, () => ({ x: rng() * w, y: rng() * h, s: 5 + rng() * 9, v: 16 + rng() * 26, sw: rng() * 6, rot: rng() * 6, vr: (rng() - 0.5) * 2.2, a: 0.55 + rng() * 0.4, c: rng() }));
+    let last = 0;
+    return (ctx, t) => {
+      const dt = Math.min(0.1, t - last); last = t; base(ctx, w, h, p, dark);
+      for (const f of ps) {
+        f.y += f.v * dt; f.x += Math.sin(t * 0.7 + f.sw) * 22 * dt + 6 * dt; f.rot += f.vr * dt; if (f.y > h + 12) { f.y = -12; f.x = rng() * w; } if (f.x > w + 12) f.x = -12;
+        ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.rot); ctx.scale(1, 0.55 + 0.45 * Math.sin(t * 1.6 + f.sw)); ctx.globalAlpha = f.a; ctx.fillStyle = f.c < 0.5 ? mix(p.accent, '#ffffff', dark ? 0.2 : 0.35) : mix(p.blob2, '#ffffff', 0.45);
+        ctx.beginPath(); ctx.moveTo(0, -f.s); ctx.bezierCurveTo(f.s * 0.9, -f.s * 0.6, f.s * 0.8, f.s * 0.7, 0, f.s); ctx.bezierCurveTo(-f.s * 0.8, f.s * 0.7, -f.s * 0.9, -f.s * 0.6, 0, -f.s); ctx.fill(); ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    };
+  },
+  embers(w, h, p, dark, rng) {
+    const es = Array.from({ length: 64 }, () => ({ x: rng() * w, y: rng() * h, r: 1 + rng() * 2.6, v: 14 + rng() * 38, sw: rng() * 6, life: rng(), c: rng() }));
+    let last = 0;
+    return (ctx, t) => {
+      const dt = Math.min(0.1, t - last); last = t; base(ctx, w, h, p, dark);
+      const glow = ctx.createLinearGradient(0, h, 0, h * 0.4); glow.addColorStop(0, rgba(p.blob1, dark ? 0.35 : 0.22)); glow.addColorStop(1, rgba(p.blob1, 0)); ctx.fillStyle = glow; ctx.fillRect(0, h * 0.4, w, h * 0.6);
+      ctx.save(); ctx.globalCompositeOperation = dark ? 'lighter' : 'source-over';
+      for (const e of es) {
+        e.y -= e.v * dt; e.x += Math.sin(t * 1.1 + e.sw) * 14 * dt; e.life -= dt * 0.1; if (e.y < -8 || e.life <= 0) { e.y = h + 6; e.x = rng() * w; e.life = 0.6 + rng() * 0.4; }
+        const a = Math.min(1, e.life * 1.6), col = e.c < 0.5 ? p.accent : p.blob2, g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.r * 4);
+        g.addColorStop(0, rgba(col, a * (dark ? 0.95 : 0.8))); g.addColorStop(1, rgba(col, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 4, 0, 7); ctx.fill();
+      }
+      ctx.restore();
     };
   },
   fireflies(w, h, p, dark, rng) {

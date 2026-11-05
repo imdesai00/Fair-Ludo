@@ -26,24 +26,6 @@ export function screen(app, name, title, onBack, ...body) {
 }
 
 // ------------------------------------------------------------------ home
-export function home(app) {
-  app.stopMatch();
-  const d = app.data, saved = d.match && LudoGame.restore(d.match.snapshot);
-  const tile = (ic, label, sub, fn) => h('button', { class: 'tile surface', onclick: () => { sfx.click(); fn(); } }, icon(ic, 'big'), h('b', {}, label), h('small', {}, sub));
-  app.show(h('div', { class: 'screen home', 'data-screen': 'menu' },
-    h('div', { class: 'brand' }, h('div', { class: 'logo' }, icon('dice')), h('h1', { class: 'wordmark' }, 'LUDO')),
-    h('div', { class: 'homegrid' },
-      h('button', { class: 'hero surface accent', onclick: () => { sfx.click(); app.nav.setup(); } }, icon('play', 'huge'), h('div', {}, h('b', {}, 'New Match'), h('small', {}, 'Four seats, friends and bots'))),
-      saved && h('button', { class: 'hero surface', 'data-continue': '1', onclick: () => { sfx.click(); app.nav.resume(); } }, icon('resume', 'huge'),
-        h('div', {}, h('b', {}, 'Continue Match'), h('small', {}, `${d.match.players.filter(Boolean).map((p) => p.name).join(' · ')}`)), h('div', { class: 'avs' }, d.match.players.filter(Boolean).map((p) => avatarEl(p.avatar, 34)))),
-      tile('users', 'Profiles', `${d.profiles.length} players · 3 bots`, () => app.nav.profiles(app.nav.home)),
-      tile('chart', 'Statistics', 'Leaderboard and analytics', () => app.nav.stats(app.nav.home)),
-      tile('clock', 'Match History', `${d.history.length} matches`, () => app.nav.history()),
-      tile('dice', 'Dice Fairness', 'Verify every roll', () => app.nav.fairness(app.nav.home)),
-      tile('gear', 'Settings', 'Themes, sound, data', () => app.nav.settings(app.nav.home)))));
-}
-
-// ------------------------------------------------------------------ match setup
 function normalizedSetup(app) {
   const d = app.data, used = new Set();
   d.setup.forEach((s) => { if (s.kind === 'human' && s.profileId) used.add(s.profileId); });
@@ -137,19 +119,6 @@ function pickProfile(app, slotIndex, rerender) {
 }
 
 // ------------------------------------------------------------------ profiles
-export function profiles(app, onBack) {
-  const d = app.data;
-  const row = (p, isBot) => h('button', { class: 'card surface row profile-row', 'data-profile': p.id, onclick: () => { sfx.click(); app.nav.profileEdit(p, () => profiles(app, onBack), isBot); } },
-    avatarEl(p.avatar, 56), h('div', { class: 'grow', style: 'text-align:left' }, h('b', { class: 'big' }, p.name),
-      h('small', {}, `${(d.stats[p.id] || emptyStats()).played} played · ${(d.stats[p.id] || emptyStats()).wins} won${isBot ? ' · permanent bot' : ''}`)), icon('edit'));
-  app.show(screen(app, 'profiles', 'Profiles', onBack,
-    h('h3', { class: 'sect' }, 'Players'),
-    d.profiles.length ? d.profiles.map((p) => row(p, false)) : h('div', { class: 'card surface' }, 'No players yet. Create one so you can pick your name and picture with a single tap when you start a match.'),
-    btn(d.profiles.length >= PROFILE_MAX ? `Limit of ${PROFILE_MAX} reached` : 'New player', () => app.nav.profileEdit(null, () => profiles(app, onBack)), d.profiles.length >= PROFILE_MAX ? 'alt' : 'primary', 'plus'),
-    h('h3', { class: 'sect' }, 'Bots'), d.bots.map((b) => row(b, true))));
-  if (d.profiles.length >= PROFILE_MAX) { const last = document.querySelector('[data-screen=profiles] .body > .btn'); if (last) last.disabled = true; }
-}
-
 export function profileEdit(app, existing, done, isBot = false) {
   const d = app.data;
   const draft = existing ? { ...existing, avatar: { ...existing.avatar } } : { id: newProfileId(), name: `Player ${d.profiles.length + 1}`, avatar: { t: 'e', i: d.profiles.length % AVATARS.length } };
@@ -196,7 +165,9 @@ export function appearance(app, onBack) {
         seg([['No glass', 'none'], ['Glass', 'glass']], g.mode === 'none' ? 'none' : 'glass', (v) => { g.mode = v === 'none' ? 'none' : (g.last || 'frosted'); apply(); render(); }),
         g.mode !== 'none' && h('div', { class: 'sliders' },
           seg([['Frosted', 'frosted'], ['Liquid', 'liquid']], g.mode, (v) => { g.mode = v; g.last = v; apply(); render(); }),
-          slider('Blur intensity', 4, 40, 1, g.blur, (v) => `${v}px`, (v) => { g.blur = v; apply(); })),
+          slider('Blur intensity', 4, 40, 1, g.blur, (v) => `${v}px`, (v) => { g.blur = v; apply(); }),
+          slider('Transparency', 0, 100, 1, g.transparency, (v) => `${v}%`, (v) => { g.transparency = v; apply(); }),
+          toggle('Progressive blur', 'Headers fade from sharp to blurred as content slides under them', g.progressive, (v) => { g.progressive = v; apply(); render(); })),
         h('small', { class: 'hintline' }, 'Glass is only used on menus and panels. The board, coins and dice always stay crisp.')),
       h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Menu background'),
         h('div', { class: 'bggrid' }, ['theme', ...ART_KINDS].map((k) => h('button', { class: `bgtile ${s.bg.kind === k ? 'on' : ''}`, 'data-bg': k, 'aria-label': `${k === 'theme' ? 'Theme default' : ART_NAMES[k]} background`, onclick: () => { sfx.click(); s.bg.kind = k; apply(); render(); } },
@@ -266,15 +237,4 @@ export function settings(app, onBack) {
 }
 
 // ------------------------------------------------------------------ history
-export function history(app) {
-  const d = app.data;
-  app.show(screen(app, 'history', 'Match History', app.nav.home,
-    d.history.length ? d.history.map((e) => {
-      const live = (r) => playerById(d, r.id);
-      return h('details', { class: 'card surface hist' },
-        h('summary', {}, h('div', { class: 'row' }, avatarEl((live(e.ranking[0]) || {}).avatar, 40), h('div', { class: 'grow' }, h('b', {}, `${e.ranking[0].name} won`), h('small', {}, new Date(e.at).toLocaleString())), icon('crown'))),
-        e.ranking.map((r, i) => h('div', { class: 'row hrow' }, h('b', { class: 'rk' }, `#${i + 1}`), avatarEl((live(r) || {}).avatar, 34), h('span', { class: 'grow' }, `${r.name}${r.bot ? ' (bot)' : ''}`),
-          h('small', {}, `${SEAT_INFO[r.seat - 1].colour} · ${r.captures} kill${r.captures === 1 ? '' : 's'}`))));
-    }) : h('div', { class: 'card surface' }, 'No finished matches yet.')));
-}
 export { engineSeatForNo, defaultSave, load };

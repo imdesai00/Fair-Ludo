@@ -48,3 +48,24 @@ export function leaderboard(players, stats) {
 export function matchupsFor(id, matchups, players) {
   return players.filter((p) => p.id !== id).map((p) => ({ player: p, by: matchups[`${id}>${p.id}`] || 0, against: matchups[`${p.id}>${id}`] || 0 })).filter((m) => m.by || m.against);
 }
+
+// ---------------------------------------------------------------- leaderboard table (round 5)
+const per = (a, b) => (b ? a / b : 0);
+export const kdRatio = (s) => s.captures / Math.max(1, s.timesCaptured);
+/** One row per player with every column of the leaderboard. "lose" = finished last (#4); wins = number of times #1. */
+export function statRow(player, s) {
+  return {
+    player, played: s.played, wins: s.wins, winPer: per(s.wins, s.played), kills: s.captures, deaths: s.timesCaptured,
+    killPer: per(s.captures, s.played), deathPer: per(s.timesCaptured, s.played), kd: kdRatio(s),
+    second: s.ranks[1], third: s.ranks[2], lose: s.ranks[3], losePer: per(s.ranks[3], s.played),
+  };
+}
+export const COLUMNS = [
+  ['played', 'Matches'], ['wins', 'Wins'], ['winPer', 'Win / match'], ['kills', 'Kills'], ['deaths', 'Deaths'], ['killPer', 'Kills / match'],
+  ['deathPer', 'Deaths / match'], ['kd', 'Kill / death'], ['second', '#2'], ['third', '#3'], ['lose', 'Lose'], ['losePer', 'Lose / match'],
+];
+/** Default order: win per match played (highest first), then wins, then matches played, then name. */
+export function sortedRows(players, stats, key = 'winPer', dir = -1) {
+  const rows = players.map((p) => statRow(p, stats[p.id] || emptyStats()));
+  return rows.sort((a, b) => dir * (a[key] - b[key]) || b.wins - a.wins || b.played - a.played || a.player.name.localeCompare(b.player.name));
+}

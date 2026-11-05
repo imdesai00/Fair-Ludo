@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 OUT="${1:-build/LUDO.apk}"
 SDK_JAR="${ANDROID_JAR:-$HOME/.cache/ludo/android-all-34.jar}"
 BT=/usr/lib/android-sdk/build-tools/debian
-MIN_SDK=26; TARGET_SDK=34; VERSION_CODE=5; VERSION_NAME=1.3.0
+MIN_SDK=26; TARGET_SDK=34; VERSION_CODE=6; VERSION_NAME=1.4.0
 
 if [ ! -s "$SDK_JAR" ] || [ "$(stat -c%s "$SDK_JAR")" -lt 1000000 ]; then
   echo "downloading the Android 14 framework jar (once, ~130 MB)..."

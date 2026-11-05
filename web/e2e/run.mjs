@@ -35,7 +35,7 @@ const sub = async (page, name) => { if (await page.locator('[data-screen=menu]')
 const shot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.png`) });
 const click = async (page, text) => { await page.getByRole('button', { name: text, exact: false }).first().click(); };
 const fits = (page) => page.evaluate(() => [...document.querySelectorAll('.gp:not(.empty),.die,canvas.board,.gtop')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }));
-const back = (page) => page.locator('.head .iconbtn').first().click();
+const back = async (page) => { if (await page.locator('.head .iconbtn').count()) await page.locator('.head .iconbtn').first().click(); else await page.locator('[data-tab=play]').click(); };
 
 async function makeProfile(page, name, avatar, photo) {
   await page.getByRole('button', { name: 'New player' }).first().click(); await page.waitForSelector('[data-screen=profile-edit]');
@@ -152,12 +152,16 @@ await session(PAD, 'full-match', async (page, tag) => {
   check(st.rolls > 200 && st.sixes > 20, `${tag}: ${st.rolls} rolls and ${st.sixes} sixes recorded for the fairness screen (restricted draws: ${st.restricted})`);
   const lbRows = await page.locator('table.lb tbody tr').count(), lbHead = await page.locator('table.lb thead').innerText(); check(lbRows === 4 && /kills/i.test(lbHead) && /killed/i.test(lbHead) && /k\/d/i.test(lbHead), `${tag}: match leaderboard lists 4 players with kills, killed and K/D`);
   await click(page, 'Home'); await page.waitForSelector('[data-screen=menu]');
-  await click(page, 'Statistics'); await page.waitForSelector('[data-screen=stats]'); await shot(page, 'stats');
-  const lb = await page.locator('.lbrow').allInnerTexts();
-  check(lb.length === 5 && lb.some((t) => /BOT/.test(t)), `${tag}: combined leaderboard lists humans and bots together (${lb.length} rows)`);
-  await page.locator('[data-player=bot1]').click(); check((await page.locator('.profilecard').innerText()).includes('Bot 1'), `${tag}: bot statistics selectable like any player`);
+  await click(page, 'Leaderboard'); await page.waitForSelector('[data-screen=leaderboard]'); await shot(page, 'leaderboard');
+  const lb = await page.locator('table.lbtable tbody tr').allInnerTexts(), heads = await page.locator('table.lbtable thead th').allInnerTexts();
+  check(lb.length === 5 && lb.some((t) => /Bot/.test(t)), `${tag}: leaderboard lists humans and bots together (${lb.length} rows)`);
+  for (const col of ['Matches', 'Wins', 'Win / match', 'Kills', 'Deaths', 'Kills / match', 'Deaths / match', 'Kill / death', '#2', '#3', 'Lose', 'Lose / match']) check(heads.some((t) => t.toLowerCase().includes(col.toLowerCase())), `${tag}: leaderboard has the "${col}" column`);
+  check(await page.evaluate(() => { const r = [...document.querySelectorAll('table.lbtable tbody tr')].map((tr) => tr.children[4].innerText); const v = r.map((t) => parseInt(t)); return v.every((x, i) => i === 0 || v[i - 1] >= x) && document.querySelector('th.sortable.on').dataset.sort === 'winPer'; }), `${tag}: default sort is win per match played, highest first`);
+  await page.locator('th[data-sort=kills]').click(); check(await page.evaluate(() => { const v = [...document.querySelectorAll('table.lbtable tbody tr')].map((tr) => parseFloat(tr.children[5].innerText)); return v.every((x, i) => i === 0 || v[i - 1] >= x); }), `${tag}: tapping Kills sorts by kills`);
+  await click(page, 'Stats'); await page.waitForSelector('[data-screen=stats]'); await shot(page, 'stats');
+  await page.locator('[data-player=bot1]').click(); check((await page.locator('.herocard').innerText()).includes('Bot 1') && /Win breakdown/.test(await page.locator('[data-screen=stats]').innerText()) && /Kills and deaths/.test(await page.locator('[data-screen=stats]').innerText()), `${tag}: bot statistics selectable like any player, with win breakdown and kills/deaths`);
   check((await page.evaluate(() => globalThis.__ludoBack())) === true && (await page.locator('[data-screen=menu]').count()) === 1, `${tag}: Android back from statistics returns home`);
-  await click(page, 'Match History'); await page.waitForSelector('[data-screen=history]'); await page.locator('details summary').first().click(); await shot(page, 'history');
+  await click(page, 'History'); await page.waitForSelector('[data-screen=history]'); await page.locator('details summary').first().click(); await shot(page, 'history');
   check((await page.locator('.hrow').count()) === 4, `${tag}: history entry expands to 4 participants`);
   check((await page.evaluate(() => globalThis.__ludoBack())) === true && (await page.locator('[data-screen=menu]').count()) === 1, `${tag}: Android back from a sub-screen returns home`);
   // reset keeps identity
@@ -180,7 +184,7 @@ await session(PAD, 'appearance', async (page, tag) => {
   check(results.every(([, , r]) => r >= 4.5), `${tag}: text contrast >= 4.5:1 on all 12 theme/appearance backgrounds (min ${Math.min(...results.map((x) => x[2])).toFixed(1)})`);
   await page.getByRole('button', { name: 'No glass' }).click(); check((await page.getByRole('button', { name: 'Frosted' }).count()) === 0 && (await page.getByLabel('Blur intensity').count()) === 0, `${tag}: Frosted/Liquid and the blur slider only appear once "Glass" is chosen`);
   await page.getByRole('button', { name: 'Glass', exact: true }).click(); await page.getByRole('button', { name: 'Liquid' }).click(); await page.waitForTimeout(100); await shot(page, 'glass-liquid');
-  check(await page.evaluate(() => document.documentElement.classList.contains('glass-liquid')) && (await page.getByLabel('Liquid refraction').count()) === 0 && (await page.getByLabel('Blur intensity').count()) === 1 && (await page.getByLabel('Transparency').count()) === 0 && (await page.getByText('Progressive blur').count()) === 0, `${tag}: glass has just one control, Blur intensity (no transparency, refraction or progressive switches)`);
+  check(await page.evaluate(() => document.documentElement.classList.contains('glass-liquid')) && (await page.getByLabel('Liquid refraction').count()) === 0 && (await page.getByLabel('Blur intensity').count()) === 1 && (await page.getByLabel('Transparency').count()) === 1 && (await page.getByText('Progressive blur').count()) === 1, `${tag}: glass has Blur intensity, Transparency and a Progressive blur switch`);
   await page.getByLabel('Blur intensity').fill('32');
   const g = await page.evaluate(() => ({ blur: getComputedStyle(document.documentElement).getPropertyValue('--g-blur'), saved: __ludo.data.settings.glass }));
   check(g.blur === '32px' && g.saved.blur === 32, `${tag}: the blur slider applies live and is saved (${g.blur})`);
@@ -336,7 +340,7 @@ await session(PAD, 'round3', async (page, tag) => {
 await session(PAD, 'backgrounds', async (page, tag) => {
   await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.setup[0].profileId = 'ann1'; });
   await sub(page, 'Themes'); await page.waitForSelector('[data-screen=appearance]');
-  check((await page.locator('.bgtile').count()) === 10 && (await page.locator('[data-live]').count()) === 8, `${tag}: 9 menu pictures + theme default, 7 live wallpapers + theme default`);
+  check((await page.locator('.bgtile').count()) === 10 && (await page.locator('[data-live]').count()) === 10, `${tag}: 9 menu pictures + theme default, 9 live wallpapers + theme default`);
   const kind = () => page.evaluate(() => __ludo.bgDebug().kind);
   const themeKinds = []; for (let i = 0; i < 6; i++) { await page.locator(`[data-theme="${i}"]`).click(); themeKinds.push(await kind()); }
   check(new Set(themeKinds).size === 6, `${tag}: each of the six themes has its own picture (${themeKinds})`);
@@ -495,6 +499,28 @@ await session(PAD, 'round5', async (page, tag) => {
   check(home.one && home[1] && home[2] && home.twoLine && home[3] && home[4], `${tag}: home layouts are symmetric (1 centred, 2 side by side, 3 and 4 mirrored) ${JSON.stringify(home)}`);
   check(home.rendered, `${tag}: four finished coins render exactly on the symmetric slots`);
 }, '?e2e=1');
+
+// ---------------------------------------------------------------- build 2: shell, tab bar, themes
+await session(PAD, 'shell', async (page, tag) => {
+  const tabs = await page.locator('.tabpill .tabbtn').allInnerTexts();
+  check(tabs.join('|') === 'Play|Profiles|Leaderboard|Stats|History' && (await page.locator('.roundbtn[aria-label=Settings]').count()) === 1, `${tag}: floating tab bar Play | Profiles | Leaderboard | Stats | History plus a separate round Settings button (${tabs.join('|')})`);
+  check((await page.locator('.hero-logo .wordmark3d').count()) === 1, `${tag}: home shows the new LUDO logo`);
+  const geo = await page.evaluate(() => { const b = document.querySelector('.tabpill').getBoundingClientRect(), r = document.querySelector('.roundbtn').getBoundingClientRect(); return { floating: b.bottom < innerHeight - 2 && b.bottom > innerHeight - 40, round: Math.abs(r.width - r.height) < 1, sep: r.left > b.right }; });
+  check(geo.floating && geo.round && geo.sep, `${tag}: bar floats above the bottom edge, Settings is a separate round button ${JSON.stringify(geo)}`);
+  for (const t of ['Profiles', 'Leaderboard', 'Stats', 'History']) { await click(page, t); await page.waitForTimeout(150); check((await page.locator('.tabbtn.on').innerText()).includes(t) && (await page.locator('.tabbar').count()) === 1, `${tag}: ${t} tab opens with the bar still visible`); await shot(page, `tab-${t.toLowerCase()}`); }
+  await click(page, 'History'); await page.getByRole('button', { name: 'Dice fairness' }).click(); await page.waitForTimeout(150);
+  check(/Lifetime/.test(await page.locator('[data-screen=history]').innerText()) && /median/.test(await page.locator('[data-screen=history]').innerText()), `${tag}: History contains Dice fairness (this session + lifetime)`);
+  await page.locator('.roundbtn').click(); await page.waitForSelector('[data-screen=settings]');
+  await page.locator('[data-go=themes]').click(); await page.waitForSelector('[data-screen=appearance]');
+  check((await page.locator('.themecard').count()) === 6, `${tag}: six themes`);
+  const names = await page.locator('.themecard b').allInnerTexts(); check(names.join() === 'Sakura,Lagoon,Ember,Cocoa,Graphite,Citrus', `${tag}: six brand-new themes (${names.join()})`);
+  await page.getByRole('button', { name: 'Glass', exact: true }).click(); await page.waitForTimeout(100);
+  const txt = await page.locator('[data-screen=appearance]').innerText();
+  check(/Blur intensity/.test(txt) && /Transparency/.test(txt) && /Progressive blur/.test(txt) && /Frosted/.test(txt) && /Liquid/.test(txt), `${tag}: glass has Frosted/Liquid, blur, transparency and progressive blur`);
+  const combos = await page.evaluate(async () => { const s = __ludo.data.settings, out = []; for (let t = 0; t < 6; t++) for (const mode of ['light', 'dark']) for (const gm of ['none', 'frosted', 'liquid']) { s.theme = t; s.appearance = mode; s.glass.mode = gm; __ludo.applySettings(); const cs = getComputedStyle(document.documentElement), tx = cs.getPropertyValue('--text').trim(), bg = cs.getPropertyValue('--panel-solid').trim(); const lum = (h) => { const n = parseInt(h.slice(1), 16); return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); }; out.push([t, mode, gm, Math.abs(lum(tx) - lum(bg))]); } return out; });
+  check(combos.length === 36 && combos.every((c) => c[3] > 90), `${tag}: all 6 themes x light/dark x none/frosted/liquid keep readable text (min contrast ${Math.min(...combos.map((c) => c[3])).toFixed(0)})`);
+  await page.getByRole('button', { name: 'Static picture' }).waitFor();
+});
 
 await browser.close(); server.close();
 console.log(failures ? `${failures} FAILED` : 'ALL E2E PASSED'); process.exit(failures ? 1 : 0);
