@@ -34,11 +34,13 @@ Status key: [ ] to do, [-] decided not to do.
 - [x] E2. Fix the **"made for an older version of Android" install warning** by raising the target SDK (needs a newer Android platform jar; will try Maven Central and report if it is blocked).
 
 ## F. Owner's fix list (from testing)
-1. [x] Replace capture with killed everywhere (done in 1.1.0).
-2. [ ] **Progress bar: 100% only when all 4 coins are at the final home.** (Likely cause: the percentage is rounded, so 3 coins home + 1 on the last square already shows 100%. Show at most 99% until all four are home.)
-3. [ ] **Fix the blur effects** (glass / progressive blur). The owner will give more details later; ask before changing.
-4. [ ] **Platform note:** the tablet runs **Android 16**, not Android 14. The APK currently targets API 34. Clarify with the owner whether the install warning is gone, and whether he wants the target raised to Android 16 (API 36). Caution: on large screens an app targeting API 36 can no longer lock its orientation to portrait, so the portrait lock would need a different solution.
-*(more items to be added after testing)*
+1. [x] capture -> killed everywhere (1.1.0).
+2. [x] Progress 100% only with all four coins home (1.2.0).
+3. [x] Blur/liquid glass reworked: refraction option removed, new liquid glass (rim light, specular crescent, edge refraction, coloured under-glow).
+4. [x] Platform: installs without warning (target API 34).
+
+### Round 3 (1.2.0), 24 items
+1 [x] die viewed straight on after the roll and smaller (stays inside its panel) | 2 [x] no install warning | 3 [x] liquid glass redone, refraction slider removed | 4 [x] richer themes: each theme has its own picture (city, mountains, forest, orbs, aurora, crowns) | 5 [x] killed-coin trip slower (up to 2.1 s) | 6 [x] centre notifications removed (the finished-player celebration banner stays) | 7 [x] home corner of the player on turn pulses | 8 [x] step animation slower (190 ms) | 9 [x] new comet-style glowing trail | 10 [x] coins slightly bigger | 11 [x] circles around coins in the yard removed | 12 [x] movable coins glow and bob (no ring) | 13 [x] pattern removed from the board | 14 [x] hint text under the board removed | 15 [x] panels: short progress bar, name centred above it, avatar beside it, gap to the die | 16 [x] stacked coins overlap slightly | 17 [x] curved corners fixed (outline follows the frame) | 18 [x] only 4 visible stars (start squares are safe, no star) | 19 [x] arrows redrawn inside their own square | 20 [x] LUDO title removed in game | 21 [x] pause button removed; invisible tap area on the centre of the board | 22 [x] game sound louder (about 4.5x the original) | 23 [x] 9 menu pictures + theme default, light/dark aware, optional new picture on every screen | 24 [x] 7 live wallpapers during a match (light/dark aware) or a static picture
 
 ## G. Reminders for later
 

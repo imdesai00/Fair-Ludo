@@ -14,7 +14,7 @@ export const EVENTS = [
   { id: 'win', label: 'Victory' }, { id: 'noMove', label: 'No move' }, { id: 'restricted', label: 'Two sixes in a row' }, { id: 'turn', label: 'Turn change' }, { id: 'click', label: 'Button click' },
 ];
 export const VARIANTS = ['Classic', 'Arcade', 'Soft', 'Cartoon'];
-const BOOST = 2.5;      // built-in sounds are ~2.5x louder than before; the Game sound slider sets the final level
+const BOOST = 4.5;      // built-in sounds are much louder (was 2.5, originally 1); the Game sound slider sets the final level
 
 export const audio = { game: { on: true, volume: 0.8 }, music: { on: false, volume: 0.4 }, variants: {}, trace: null };       // trace: filled only by the automated tests
 
@@ -27,7 +27,7 @@ export function context() {
     const C = globalThis.AudioContext || globalThis.webkitAudioContext; if (!C) return null;
     try {
       ctx = new C();
-      const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -12; comp.knee.value = 18; comp.ratio.value = 8; comp.attack.value = 0.003; comp.release.value = 0.2;
+      const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -8; comp.knee.value = 14; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.2;
       gameBus = ctx.createGain(); gameBus.connect(comp); comp.connect(ctx.destination);
       musicBus = ctx.createGain(); musicBus.connect(ctx.destination);
       applyLevels();

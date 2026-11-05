@@ -4,7 +4,10 @@ import { avatarEl, AVATARS } from './avatars.js';
 import { cropPhoto } from './crop.js';
 import { sfx, EVENTS, VARIANTS, play, synth, playClip, configure, context, forgetBuffer } from './audio.js';
 import { library, MAX_PER_EVENT, MAX_SECONDS } from './soundlib.js';
-import { THEMES, SEAT_COLORS, applyTheme } from './theme.js';
+import { THEMES, SEAT_COLORS, resolveMode } from './theme.js';
+import { artSvg, ART_KINDS, ART_NAMES } from './art.js';
+import { LIVE_KINDS, LIVE_NAMES } from './live.js';
+import { THEME_ART, THEME_LIVE, previewLive } from './bg.js';
 import { SEAT_INFO, engineSeatForNo } from '../core/seats.js';
 import { LudoGame } from '../core/rules.js';
 import { allPlayers, playerById, cleanName, newProfileId, PROFILE_MAX, defaultSave, load } from '../core/store.js';
@@ -134,22 +137,33 @@ export function profileEdit(app, existing, done, isBot = false) {
   render();
 }
 
-// ------------------------------------------------------------------ appearance (themes, light/dark, glass)
+// ------------------------------------------------------------------ appearance (themes, light/dark, glass, backgrounds)
 export function appearance(app, onBack) {
   const s = app.data.settings, g = s.glass;
   const render = () => {
-    const apply = () => { app.persist(); applyTheme(s); };
+    const apply = () => { app.persist(); app.applySettings(); };
+    const mode = resolveMode(s.appearance);
+    const thumb = (kind, themeIdx) => { const el = h('div', { class: 'thumb' }); el.innerHTML = artSvg(kind, THEMES[themeIdx][mode], mode); return el; };
+    const live = s.bg.live === 'theme' ? THEME_LIVE[s.theme] : s.bg.live;
     app.show(screen(app, 'appearance', 'Themes', onBack,
-      h('div', { class: 'themegrid' }, THEMES.map((t, i) => h('button', { class: `themecard ${s.theme === i ? 'on' : ''}`, 'data-theme': i, 'aria-label': `${t.name} theme`, style: `--s1:${t.swatch[0]};--s2:${t.swatch[1]}`, onclick: () => { sfx.click(); s.theme = i; apply(); render(); } },
-        h('span', { class: 'swatch' }), h('b', {}, t.name), s.theme === i ? icon('check') : null))),
+      h('div', { class: 'themegrid' }, THEMES.map((t, i) => h('button', { class: `themecard ${s.theme === i ? 'on' : ''}`, 'data-theme': i, 'aria-label': `${t.name} theme`, onclick: () => { sfx.click(); s.theme = i; apply(); render(); } },
+        thumb(THEME_ART[i], i), h('b', {}, t.name), s.theme === i ? icon('check') : null))),
       h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Appearance'), seg([['System', 'system'], ['Light', 'light'], ['Dark', 'dark']], s.appearance, (v) => { s.appearance = v; apply(); render(); })),
       h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Glass effect'), seg([['No glass', 'none'], ['Frosted', 'frosted'], ['Liquid', 'liquid']], g.mode, (v) => { g.mode = v; apply(); render(); }),
         g.mode !== 'none' && h('div', { class: 'sliders' },
           slider('Blur intensity', 0, 40, 1, g.blur, (v) => `${v}px`, (v) => { g.blur = v; apply(); }),
           slider('Transparency', 10, 90, 1, g.transparency, (v) => `${v}%`, (v) => { g.transparency = v; apply(); }),
-          g.mode === 'liquid' && slider('Liquid refraction', 0, 100, 1, g.refraction, (v) => `${v}%`, (v) => { g.refraction = v; apply(); }),
           toggle('Progressive blur', 'Headers fade smoothly into the content', g.progressive, (v) => { g.progressive = v; apply(); render(); })),
         h('small', { class: 'hintline' }, 'Glass is only used on menus and panels. The board, tokens and dice always stay crisp.')),
+      h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Menu background'),
+        h('div', { class: 'bggrid' }, ['theme', ...ART_KINDS].map((k) => h('button', { class: `bgtile ${s.bg.kind === k ? 'on' : ''}`, 'data-bg': k, 'aria-label': `${k === 'theme' ? 'Theme default' : ART_NAMES[k]} background`, onclick: () => { sfx.click(); s.bg.kind = k; apply(); render(); } },
+          thumb(k === 'theme' ? THEME_ART[s.theme] : k, s.theme), h('span', {}, k === 'theme' ? 'Theme default' : ART_NAMES[k])))),
+        toggle('Change on every screen', 'A different picture each time you open a screen (not during a match)', s.bg.rotate, (v) => { s.bg.rotate = v; apply(); render(); })),
+      h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'During a match'),
+        seg([['Live wallpaper', 'live'], ['Static picture', 'static']], s.bg.game, (v) => { s.bg.game = v; apply(); render(); }),
+        s.bg.game === 'live' ? h('div', { class: 'chips', style: 'margin-top:10px' }, ['theme', ...LIVE_KINDS].map((k) => h('button', { class: `chip-btn ${s.bg.live === k ? 'on' : ''}`, 'data-live': k, onclick: () => { sfx.click(); s.bg.live = k; apply(); render(); previewLive(k === 'theme' ? THEME_LIVE[s.theme] : k); } }, k === 'theme' ? 'Theme default' : LIVE_NAMES[k])))
+          : h('small', { class: 'hintline', style: 'margin-top:8px' }, 'The match uses the same picture as the menus.'),
+        s.bg.game === 'live' && h('small', { class: 'hintline' }, `Tap a wallpaper to preview it behind this screen. Now: ${LIVE_NAMES[live]}. It follows light and dark mode.`)),
       h('div', { class: 'card surface preview' }, h('b', {}, 'Preview'), h('div', { class: 'row' }, avatarEl({ t: 'e', i: 0 }, 44), h('div', { class: 'grow' }, h('b', {}, 'Glass surface'), h('small', {}, 'Text stays readable in every combination')), h('span', { class: 'pill' }, 'Live')))));
   };
   render();

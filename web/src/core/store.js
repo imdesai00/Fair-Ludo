@@ -2,6 +2,7 @@
 // Written with a checksum to a primary key and a backup key, so a torn or damaged write can never lose the whole save.
 import { normalizeDiceRecord, newDiceRecord } from './dice.js';
 import { emptyStats, normalizeStats } from './stats.js';
+import { ART_KINDS, LIVE_KINDS } from './bgkinds.js';
 
 export const KEY = 'ludo.save.v2';
 export const BACKUP = 'ludo.save.v2.bak';
@@ -34,7 +35,9 @@ export function cleanProfile(p, idx = 0) {
   return { id, name: cleanName(p.name, `Player ${idx + 1}`), avatar: cleanAvatar(p.avatar, idx % AVATAR_COUNT) };
 }
 
-export const defaultGlass = () => ({ mode: 'frosted', blur: 18, transparency: 55, refraction: 50, progressive: true });
+export const defaultGlass = () => ({ mode: 'frosted', blur: 18, transparency: 55, progressive: true });
+/** bg.kind: 'theme' (the theme's own picture) or one of ART_KINDS; bg.rotate: a different picture on every menu screen; bg.game: 'live' wallpaper or 'static' picture during a match; bg.live: 'theme' or one of LIVE_KINDS. */
+export const defaultBg = () => ({ kind: 'theme', rotate: false, game: 'live', live: 'theme' });
 export const APPEARANCES = ['system', 'light', 'dark'];
 export const GLASS_MODES = ['none', 'frosted', 'liquid'];
 
@@ -43,7 +46,7 @@ export const VARIANT_COUNT = 4;
 
 export const defaultSettings = () => ({
   gameSound: true, gameVolume: 80, music: false, musicVolume: 40, variants: {},        // variants[event] = 0..3 (built-in sound style)
-  theme: 0, appearance: 'system', glass: defaultGlass(),
+  theme: 0, appearance: 'system', glass: defaultGlass(), bg: defaultBg(),
 });
 
 export function defaultSave() {
@@ -73,7 +76,8 @@ export function normalizeSave(raw) {
     theme: Number.isInteger(s.theme) && s.theme >= 0 && s.theme < THEME_COUNT ? s.theme : 0,
     appearance: APPEARANCES.includes(s.appearance) ? s.appearance : 'system',
     glass: { mode: GLASS_MODES.includes(g.mode) ? g.mode : dg.mode, blur: clampInt(g.blur, 0, 40, dg.blur), transparency: clampInt(g.transparency, 10, 90, dg.transparency),
-      refraction: clampInt(g.refraction, 0, 100, dg.refraction), progressive: g.progressive !== false },
+      progressive: g.progressive !== false },
+    bg: { kind: s.bg && (s.bg.kind === 'theme' || ART_KINDS.includes(s.bg.kind)) ? s.bg.kind : 'theme', rotate: !!(s.bg && s.bg.rotate), game: s.bg && s.bg.game === 'static' ? 'static' : 'live', live: s.bg && (s.bg.live === 'theme' || LIVE_KINDS.includes(s.bg.live)) ? s.bg.live : 'theme' },
   };
   const seen = new Set();
   d.profiles = (Array.isArray(raw.profiles) ? raw.profiles : []).map(cleanProfile).filter((p) => p && !seen.has(p.id) && seen.add(p.id)).slice(0, PROFILE_MAX);

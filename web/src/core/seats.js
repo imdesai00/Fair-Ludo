@@ -13,8 +13,9 @@ export const engineSeatForNo = (no) => SEAT_INFO[no - 1].engine;
 
 /** Route distance travelled by a player's four tokens, 0..100 (yard = 0%, home = 100% per token). Never a win probability. */
 export function routePercent(game, engineSeat) {
-  let sum = 0;
-  for (let t = 0; t < TOKENS; t++) { const p = game.getProgress(engineSeat, t); sum += p < 0 ? 0 : (p + 1) / (HOME + 1); }
-  return Math.round((100 * sum) / TOKENS);
+  let sum = 0, home = 0;
+  for (let t = 0; t < TOKENS; t++) { const p = game.getProgress(engineSeat, t); sum += p < 0 ? 0 : (p + 1) / (HOME + 1); if (p === HOME) home++; }
+  if (home === TOKENS) return 100;                          // 100% only when all four coins are at the final home
+  return Math.min(99, Math.floor((100 * sum) / TOKENS));
 }
 export { SEATS };

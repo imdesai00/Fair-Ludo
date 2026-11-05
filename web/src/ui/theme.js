@@ -62,7 +62,7 @@ export function applyTheme(settings) {
   const vars = {
     '--bg-a': p.a, '--bg-b': p.b, '--bg-c': p.c, '--text': p.text, '--muted': p.muted, '--accent': p.accent, '--ink': p.ink,
     '--blob1': p.blob1, '--blob2': p.blob2, '--surface': surface, '--g-alpha': alpha.toFixed(3), '--g-blur': `${on ? g.blur : 0}px`,
-    '--g-refr': (g.refraction / 100).toFixed(2), '--line': mode === 'dark' ? 'rgba(255,255,255,.16)' : 'rgba(10,25,60,.14)',
+    '--line': mode === 'dark' ? 'rgba(255,255,255,.16)' : 'rgba(10,25,60,.14)',
     '--panel-solid': p.solid, '--shadow': mode === 'dark' ? 'rgba(0,0,0,.45)' : 'rgba(20,35,80,.22)',
     '--field': mode === 'dark' ? 'rgba(0,0,0,.28)' : 'rgba(10,25,60,.07)',
   };

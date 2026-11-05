@@ -139,8 +139,10 @@ await session(PAD, 'tablet', async (page, tag) => {
 // ---------------------------------------------------------------- a whole game, stats, reset, appearance
 await session(PAD, 'full-match', async (page, tag) => {
   await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Asha', avatar: { t: 'e', i: 0 } }, { id: 'raj1', name: 'Ravi', avatar: { t: 'e', i: 3 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.stats.raj1 = JSON.parse(JSON.stringify(a.data.stats.ann1)); a.data.setup = [{ kind: 'human', profileId: 'ann1' }, { kind: 'human', profileId: 'raj1' }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }]; });
+  await page.evaluate(() => { window.__toasts = 0; new MutationObserver((ms) => ms.forEach((r) => r.addedNodes.forEach((n) => { if (n.classList && (n.classList.contains('toast') || n.classList.contains('hint'))) window.__toasts++; }))).observe(document.body, { childList: true, subtree: true }); });
   await click(page, 'New Match'); await click(page, 'Start game');
-  await page.waitForSelector('[data-modal=results]', { timeout: 180000 }); await page.waitForTimeout(500); await shot(page, 'results');
+  await page.waitForSelector('[data-modal=results]', { timeout: 180000 });
+  check((await page.evaluate(() => window.__toasts)) === 0, `${tag}: no centre notifications or hint text during a whole match`); await page.waitForTimeout(500); await shot(page, 'results');
   const st = await page.evaluate(() => { const d = __ludo.data; const ids = ['ann1', 'raj1', 'bot1', 'bot2']; return { m: d.match, h: d.history.length, played: ids.map((i) => d.stats[i].played), wins: ids.map((i) => d.stats[i].wins), ranks: ids.map((i) => d.stats[i].ranks.join('')), restricted: Object.values(d.dice).reduce((a, r) => a + r.restricted.reduce((x, y) => x + y, 0), 0), sixes: Object.values(d.dice).reduce((a, r) => a + r.faces[5], 0), rolls: Object.values(d.dice).reduce((a, r) => a + r.faces.reduce((x, y) => x + y, 0), 0) }; });
   check(st.m === null && st.h === 1 && st.played.every((n) => n === 1), `${tag}: one completed match recorded for all four players, humans and bots alike (${st.played})`);
   check(st.wins.reduce((a, b) => a + b, 0) === 1 && new Set(st.ranks).size === 4, `${tag}: exactly one winner and four distinct finishing places (${st.ranks})`);
@@ -174,7 +176,7 @@ await session(PAD, 'appearance', async (page, tag) => {
   }
   check(results.every(([, , r]) => r >= 4.5), `${tag}: text contrast >= 4.5:1 on all 12 theme/appearance backgrounds (min ${Math.min(...results.map((x) => x[2])).toFixed(1)})`);
   await page.getByRole('button', { name: 'Liquid' }).click(); await page.waitForTimeout(100); await shot(page, 'glass-liquid');
-  check(await page.evaluate(() => document.documentElement.classList.contains('glass-liquid')) && (await page.getByLabel('Liquid refraction').count()) === 1 && (await page.getByLabel('Blur intensity').count()) === 1 && (await page.getByLabel('Transparency').count()) === 1, `${tag}: liquid mode shows blur, transparency and refraction controls`);
+  check(await page.evaluate(() => document.documentElement.classList.contains('glass-liquid')) && (await page.getByLabel('Liquid refraction').count()) === 0 && (await page.getByLabel('Blur intensity').count()) === 1 && (await page.getByLabel('Transparency').count()) === 1, `${tag}: liquid mode shows blur and transparency controls (the refraction option is gone)`);
   await page.getByLabel('Blur intensity').fill('32'); await page.getByLabel('Transparency').fill('30');
   const g = await page.evaluate(() => ({ blur: getComputedStyle(document.documentElement).getPropertyValue('--g-blur'), saved: __ludo.data.settings.glass }));
   check(g.blur === '32px' && g.saved.blur === 32 && g.saved.transparency === 30, `${tag}: glass sliders apply live and are saved (${g.blur})`);
@@ -290,6 +292,77 @@ await session(PAD, 'kill-animation', async (page, tag) => {
   await shot(page, 'kill-done');
 }, '?e2e=real');
 
+// ---------------------------------------------------------------- this round: panels, pause zone, timings, trail, yard pulse, progress
+await session(PAD, 'round3', async (page, tag) => {
+  await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }, { id: 'raj1', name: 'Aditya Kumar', avatar: { t: 'e', i: 3 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.stats.raj1 = JSON.parse(JSON.stringify(a.data.stats.ann1)); a.data.setup = [{ kind: 'human', profileId: 'ann1' }, { kind: 'human', profileId: 'raj1' }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }]; a.nav.startMatch(); });
+  await page.waitForSelector('.die.ready'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !document.querySelector('.gtop') && !document.querySelector('.gtitle') && !document.querySelector('.hint') && !document.querySelector('.toast') && !document.querySelector('.iconbtn[aria-label=Pause]')), `${tag}: no LUDO title, no visible pause button, no hint text, no toast during a match`);
+  const pz = await page.evaluate(() => { const z = document.querySelector('.pausezone').getBoundingClientRect(), b = document.querySelector('canvas.board').getBoundingClientRect(); return { dx: Math.abs(z.x + z.width / 2 - (b.x + b.width / 2)), dy: Math.abs(z.y + z.height / 2 - (b.y + b.height / 2)), frac: z.width / b.width, bg: getComputedStyle(document.querySelector('.pausezone')).backgroundColor, border: getComputedStyle(document.querySelector('.pausezone')).borderTopWidth }; });
+  check(pz.dx < 3 && pz.dy < 3 && pz.frac < 0.25 && pz.frac > 0.08 && pz.bg === 'rgba(0, 0, 0, 0)' && pz.border === '0px', `${tag}: an invisible pause tap-area sits on the centre of the board (${(pz.frac * 100).toFixed(0)}% of its width)`);
+  await page.locator('.pausezone').click(); await page.waitForSelector('[data-modal=pause]'); await click(page, 'Resume'); await page.waitForTimeout(150);
+  // panel layout: die on the outer edge; name centred above a short progress bar; avatar next to the bar
+  const pl = await page.evaluate(() => [1, 2, 3, 4].map((no) => { const p = document.querySelector(`.gp[data-seat="${no}"]`), r = (e) => e.getBoundingClientRect(), P = r(p), d = r(p.querySelector('.die')), av = r(p.querySelector('.avatar')), nm = r(p.querySelector('.gname')), bar = r(p.querySelector('.pbar')); return { no, left: no === 1 || no === 4, dieOuter: no === 1 || no === 4 ? d.left < av.left : d.left > av.left, nameCentre: Math.abs(nm.x + nm.width / 2 - (bar.x + bar.width / 2)), nameAbove: nm.bottom <= bar.top + 1, barFrac: bar.width / P.width, gap: no === 1 || no === 4 ? Math.min(nm.left, bar.left) - d.right : d.left - Math.max(nm.right, bar.right), avatarNextToBar: no === 1 || no === 4 ? av.left - bar.right : bar.left - av.right }; }));
+  check(pl.every((q) => q.dieOuter && q.nameCentre < 3 && q.nameAbove && q.barFrac < 0.4 && q.gap >= 12 && q.avatarNextToBar >= 0 && q.avatarNextToBar < 26), `${tag}: panels: die on the outer edge, name centred above a short bar, avatar beside the bar, clear gap to the die ${JSON.stringify(pl.map((q) => [Math.round(q.gap), Math.round(q.barFrac * 100)]))}`);
+  // dice: viewed straight on after the roll, and inside the panel
+  await page.locator('.die.ready').click({ force: true }); await page.waitForFunction(() => document.querySelector('.die[data-last]'), null, { timeout: 8000 }); await page.waitForTimeout(500);
+  const dice = await page.evaluate(() => { const d = document.querySelector('.die[data-last]'), p = d.closest('.gp'), r = d.getBoundingClientRect(), P = p.getBoundingClientRect(), sc = getComputedStyle(d.querySelector('.scene')).transform; return { inside: r.left >= P.left + 2 && r.right <= P.right - 2 && r.top >= P.top + 2 && r.bottom <= P.bottom - 2, tilt: sc, w: r.width, panelH: P.height }; });
+  check(dice.tilt === 'none' && dice.inside, `${tag}: after the roll the die faces the player straight on and stays inside its panel (${Math.round(dice.w)}px in a ${Math.round(dice.panelH)}px panel)`);
+  // progress: 100% only when all four coins are home
+  const prog = await page.evaluate(() => { const m = __ludo.match, g = m.game, seat = 0; const save = g.progress.slice(); const read = () => document.querySelector('.gp[data-seat="3"] .pct').textContent; const out = []; for (let t = 0; t < 3; t++) g.progress[seat * 4 + t] = 56; g.progress[seat * 4 + 3] = 55; out.push(read()); g.progress[seat * 4 + 3] = 56; out.push(read()); g.progress = save; return { out }; });
+  await page.waitForTimeout(300);
+  const pr2 = await page.evaluate(() => { const m = __ludo.match, g = m.game; const save = g.progress.slice(); for (let t = 0; t < 3; t++) g.progress[t] = 56; g.progress[3] = 55; return new Promise((res) => setTimeout(() => { const a = document.querySelector('.gp[data-seat="3"] .pct').textContent; g.progress[3] = 56; setTimeout(() => { const b = document.querySelector('.gp[data-seat="3"] .pct').textContent; g.progress = save; res([a, b]); }, 150); }, 150)); });
+  check(pr2[0] === '99%' && pr2[1] === '100%', `${tag}: progress shows 99% with three coins home and the fourth one square short, 100% only with all four home (${pr2})`);
+  void prog;
+  // yard pulse: the current player's yard changes brightness over time
+  const pulse = await page.evaluate(async () => { const cv = document.querySelector('canvas.board'), ctx = cv.getContext('2d'), S = cv.width, vals = [], at = { 2: [0.035, 0.2], 3: [0.965, 0.2], 0: [0.965, 0.8], 1: [0.035, 0.8] }[__ludo.match.game.currentSeat]; for (let i = 0; i < 8; i++) { const d = ctx.getImageData(Math.round(S * at[0]), Math.round(S * at[1]), 1, 1).data; vals.push(d[0] + d[1] + d[2]); await new Promise((r) => setTimeout(r, 250)); } return { vals, range: Math.max(...vals) - Math.min(...vals) }; });
+  check(pulse.range > 20, `${tag}: the home corner of the player on turn pulses (brightness range ${pulse.range})`);
+  // step animation is slower (about 190 ms a square) and leaves a trail
+  const walk = await page.evaluate(async () => { const m = __ludo.match, seat = 0, token = 0, G = __ludo.geometry; const st = G.tokenPosition(seat, token, 4); m.pos[seat * 4 + token].x = st.x; m.pos[seat * 4 + token].y = st.y; const t0 = performance.now(); let maxTrail = 0; const iv = setInterval(() => { maxTrail = Math.max(maxTrail, m.trails.length); }, 16); await m.walk(seat, token, 4, 8); clearInterval(iv); return { ms: performance.now() - t0, maxTrail }; });
+  check(walk.ms >= 4 * 170 && walk.ms < 4 * 330, `${tag}: a coin takes ~190 ms per square (4 squares in ${Math.round(walk.ms)} ms)`);
+  check(walk.maxTrail >= 6, `${tag}: a moving coin leaves a trail (${walk.maxTrail} points)`);
+  await shot(page, 'round3-game');
+}, '?e2e=real');
+
+// ---------------------------------------------------------------- backgrounds: menu pictures, rotation, live wallpapers, light/dark
+await session(PAD, 'backgrounds', async (page, tag) => {
+  await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.setup[0].profileId = 'ann1'; });
+  await click(page, 'Themes'); await page.waitForSelector('[data-screen=appearance]');
+  check((await page.locator('.bgtile').count()) === 10 && (await page.locator('[data-live]').count()) === 8, `${tag}: 9 menu pictures + theme default, 7 live wallpapers + theme default`);
+  const kind = () => page.evaluate(() => __ludo.bgDebug().kind);
+  const themeKinds = []; for (let i = 0; i < 6; i++) { await page.locator(`[data-theme="${i}"]`).click(); themeKinds.push(await kind()); }
+  check(new Set(themeKinds).size === 6, `${tag}: each of the six themes has its own picture (${themeKinds})`);
+  await page.locator('[data-bg="mountains"]').click(); check((await kind()) === 'mountains' && (await page.evaluate(() => __ludo.data.settings.bg.kind)) === 'mountains', `${tag}: choosing a menu picture applies and saves it`);
+  const svgs = {}; for (const mode of ['Light', 'Dark']) { await page.getByRole('button', { name: mode, exact: true }).click(); svgs[mode] = await page.evaluate(() => document.querySelector('#bg .bgart svg').outerHTML); }
+  check(svgs.Light !== svgs.Dark && svgs.Light.length > 800, `${tag}: the picture is redrawn for light and dark mode`);
+  // every picture renders in both modes
+  const bad = await page.evaluate(async () => { const out = []; const s = __ludo.data.settings; for (const mode of ['light', 'dark']) for (const k of ['crowns', 'city', 'mountains', 'forest', 'aurora', 'ocean', 'dunes', 'orbs', 'plain']) { s.appearance = mode; s.bg.kind = k; __ludo.applySettings(); await new Promise((r) => setTimeout(r, 30)); const el = document.querySelector('#bg .bgart svg'); if (!el || el.querySelectorAll('rect,path,circle').length < 3 || __ludo.bgDebug().kind !== k) out.push(`${mode}/${k}`); } return out; });
+  check(bad.length === 0, `${tag}: all 9 pictures render in light and dark ${bad.join(',')}`);
+  // rotation on every screen, not in a match
+  await page.evaluate(() => { const s = __ludo.data.settings; s.appearance = 'dark'; s.bg.kind = 'theme'; s.bg.rotate = false; __ludo.applySettings(); __ludo.nav.appearance(__ludo.nav.home); });
+  await page.getByRole('switch', { name: /Change on every screen/ }).click();
+  const seen = []; for (const f of ['profiles', 'stats', 'history', 'settings', 'fairness']) { await page.evaluate((fn) => __ludo.nav[fn](__ludo.nav.home), f); seen.push(await kind()); }
+  check(new Set(seen).size >= 4 && seen.every((k, i) => i === 0 || k !== seen[i - 1]), `${tag}: with "change on every screen" each new screen gets a different picture (${seen})`);
+  // live wallpapers
+  await page.evaluate(() => { const s = __ludo.data.settings; s.bg.rotate = false; s.bg.game = 'live'; s.bg.live = 'theme'; __ludo.applySettings(); __ludo.nav.startMatch(); });
+  await page.waitForSelector('canvas.board'); await page.waitForTimeout(700);
+  const lv = await page.evaluate(() => { const c = document.querySelector('#bg canvas.bglive'), ctx = c.getContext('2d'), d = ctx.getImageData(0, 0, c.width, c.height).data; let sum = 0, sq = 0, n = 0; for (let i = 0; i < d.length; i += 40) { const v = d[i] + d[i + 1] + d[i + 2]; sum += v; sq += v * v; n++; } return { shown: getComputedStyle(c).display, running: __ludo.bgDebug().live, mean: sum / n, sd: Math.sqrt(sq / n - (sum / n) ** 2) }; });
+  check(lv.shown === 'block' && lv.running && lv.sd > 8, `${tag}: a live wallpaper runs behind the match (variation ${lv.sd.toFixed(0)})`);
+  const frames = await page.evaluate(async () => { const c = document.querySelector('#bg canvas.bglive'), ctx = c.getContext('2d'); const a = ctx.getImageData(0, 0, c.width, c.height).data.slice(0, 40000); await new Promise((r) => setTimeout(r, 900)); const b = ctx.getImageData(0, 0, c.width, c.height).data.slice(0, 40000); let diff = 0; for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]); return diff; });
+  check(frames > 2000, `${tag}: the live wallpaper actually moves (frame difference ${frames})`);
+  // every live wallpaper, light and dark, brightness follows the mode
+  const live = await page.evaluate(async () => { const out = {}; const s = __ludo.data.settings; for (const mode of ['light', 'dark']) for (const k of ['aurora', 'orbs', 'stars', 'snow', 'fireflies', 'waves', 'flow']) { s.appearance = mode; s.bg.live = k; __ludo.applySettings(); await new Promise((r) => setTimeout(r, 160)); const c = document.querySelector('#bg canvas.bglive'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let sum = 0, n = 0, sq = 0; for (let i = 0; i < d.length; i += 40) { const v = d[i] + d[i + 1] + d[i + 2]; sum += v; sq += v * v; n++; } out[`${mode}/${k}`] = [sum / n, Math.sqrt(sq / n - (sum / n) ** 2), __ludo.bgDebug().live]; } return out; });
+  const ks = Object.keys(live), allRun = ks.every((k) => live[k][2] && live[k][1] > 3);
+  const lightBrighter = ['aurora', 'orbs', 'stars', 'snow', 'fireflies', 'waves', 'flow'].every((k) => live[`light/${k}`][0] > live[`dark/${k}`][0]);
+  check(allRun && lightBrighter, `${tag}: all 7 live wallpapers render, and each is brighter in light mode than in dark mode`);
+  // static option during a match, and leaving the match stops the live wallpaper
+  await page.evaluate(() => { const s = __ludo.data.settings; s.bg.game = 'static'; __ludo.applySettings(); });
+  check(!(await page.evaluate(() => __ludo.bgDebug().live)) && (await page.evaluate(() => getComputedStyle(document.querySelector('#bg canvas.bglive')).display)) === 'none', `${tag}: "Static picture" turns the live wallpaper off during a match`);
+  await page.evaluate(() => { const s = __ludo.data.settings; s.bg.game = 'live'; __ludo.applySettings(); });
+  await page.evaluate(() => __ludo.nav.home()); await page.waitForSelector('[data-screen=menu]');
+  check(!(await page.evaluate(() => __ludo.bgDebug().live)), `${tag}: leaving the match stops the live wallpaper`);
+  await shot(page, 'backgrounds-themes');
+}, '?e2e=1');
+
 // ---------------------------------------------------------------- layout sweep: every screen, plain and inside the pause dialog, tablet + phone
 const SEED = () => {
   const a = __ludo, e = () => ({ played: 5, wins: 2, ranks: [2, 1, 1, 1], captures: 6, timesCaptured: 3, tokensHome: 12, recent: [1, 3, 2, 4, 1] });
@@ -302,10 +375,10 @@ const SEED = () => {
 const overflow = (page) => page.evaluate(() => {
   const bad = [], vw = innerWidth;
   if (document.documentElement.scrollWidth > vw + 1) bad.push('page scrolls sideways');
-  const skip = (el) => el.closest('.chips.scroll');
+  const skip = (el) => el.closest('.chips.scroll, .thumb, svg');
   for (const el of document.querySelectorAll('.screen,.body,.card,.surface,.modal .card,.seatcard,.gp,.tile,.hero')) { if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'auto' && !skip(el)) bad.push(`${el.className.slice(0, 30)} overflows (${el.scrollWidth}>${el.clientWidth})`); }
   for (const el of document.querySelectorAll('.screen *,.modal *,.game *')) { if (skip(el)) continue; const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > vw + 1 || r.left < -1) && getComputedStyle(el).position !== 'fixed') { bad.push(`${el.tagName}.${String(el.className).slice(0, 24)} outside screen (${Math.round(r.left)}..${Math.round(r.right)})`); break; } }
-  const card = document.querySelector('.modal .card'); if (card) { const cr = card.getBoundingClientRect(); for (const el of card.querySelectorAll('*')) { if (el.closest('.chips.scroll')) continue; const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > cr.right + 1 || r.left < cr.left - 1)) { bad.push(`${el.tagName}.${String(el.className).slice(0, 24)} sticks out of the dialog`); break; } } }
+  const card = document.querySelector('.modal .card'); if (card) { const cr = card.getBoundingClientRect(); for (const el of card.querySelectorAll('*')) { if (el.closest('.chips.scroll, .thumb, svg')) continue; const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > cr.right + 1 || r.left < cr.left - 1)) { bad.push(`${el.tagName}.${String(el.className).slice(0, 24)} sticks out of the dialog`); break; } } }
   for (const [sel, what] of [['.avatar', 'avatar'], ['.pbar', 'progress bar'], ['.swatch', 'theme swatch'], ['.ring svg,.ringcard svg', 'ring chart']]) for (const el of document.querySelectorAll(sel)) { const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) { bad.push(`${what} has no size`); break; } }
   for (const d of document.querySelectorAll('.die')) { const v = +d.dataset.value; if (!v) continue; const f = d.querySelector(`.dface[data-face="${v}"]`); if (f.querySelectorAll('i.p').length !== v) bad.push('die pips missing'); for (const i of f.querySelectorAll('i.p')) if (i.offsetWidth < 6) { bad.push('die pip invisible'); break; } }
   return bad;

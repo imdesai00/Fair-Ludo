@@ -47,16 +47,17 @@ export function launch(app, cfg, game) {
     const die = dies[seat], cube = die.querySelector('.cube'); die.classList.toggle('empty', !v); die.dataset.value = v || '';
     const sp = pose(seat, v || 1); cube.style.transition = 'none'; cube.style.transform = `rotateX(${sp.x}deg) rotateY(${sp.y}deg) rotateZ(${sp.z}deg)`;
   };
-  const hint = h('div', { class: 'hint', 'aria-live': 'polite' }, '');
   for (let seat = 0; seat < SEATS; seat++) {
     const p = cfg.players[seat], info = SEAT_INFO.find((x) => x.engine === seat);
     const top = info.no <= 2, left = info.no === 1 || info.no === 4;
     const pct = h('span', { class: 'pct' }, '0%'), fill = h('i', { style: 'width:0%' });
     dies[seat] = h('button', { class: 'die', 'aria-label': p ? `${p.name}: roll the dice` : 'dice', disabled: true, 'data-seat': info.no, onclick: () => m.humanRoll() }, makeCube());
     setDie(seat, 0);
+    const mid = h('div', { class: 'gmid' }, h('div', { class: 'gname' }, p ? p.name : ''), h('div', { class: 'pbar' }, h('span', { class: 'flag' }, icon('flag')), fill, pct));
+    const group = h('div', { class: 'ggroup' }, ...(left ? [mid, p ? avatarEl(p.avatar, 58, 'gav') : h('span')] : [p ? avatarEl(p.avatar, 58, 'gav') : h('span'), mid]));
+    // the die sits on the OUTER edge of the panel; the name/progress block and the avatar sit together on the inner side
     panels[seat] = { el: h('div', { class: `gp ${left ? 'left' : 'right'} ${top ? 'top' : 'bot'} ${p ? '' : 'empty'}`, 'data-seat': info.no, style: `--c:${SEAT_COLORS[seat]};--c-rgb:${rgbOf(SEAT_COLORS[seat])}` },
-      p ? avatarEl(p.avatar, 58, 'gav') : h('span'), h('div', { class: 'gmid' }, h('div', { class: 'gname' }, p ? p.name : ''), h('div', { class: 'pbar' }, h('span', { class: 'flag' }, icon('flag')), fill, pct)),
-      dies[seat]), fill, pct };
+      ...(left ? [dies[seat], group] : [group, dies[seat]])), fill, pct };
     bubbles[seat] = null;
   }
   const canvas = h('canvas', { class: 'board', 'aria-label': 'Ludo board' });
@@ -68,10 +69,8 @@ export function launch(app, cfg, game) {
   app.ui = {
     turn(seat, g) {
       panels.forEach((p, s) => p.el.classList.toggle('active', s === seat)); refresh();
-      const p = cfg.players[seat]; if (last !== seat) { last = seat; sfx.turn(); }
-      hint.textContent = g.phase === Phase.AwaitingRoll ? (p.bot ? `${p.name} is rolling…` : `${p.name}: tap your dice`) : (p.bot ? `${p.name} is thinking…` : `${p.name}: choose a token`);
+      if (last !== seat) { last = seat; sfx.turn(); }
     },
-    hint(t) { hint.textContent = t; },
     dieReady(seat, on) { dies[seat].classList.toggle('ready', on); dies[seat].disabled = !on; },
     async rollDie(seat, value) {
       const die = dies[seat], cube = die.querySelector('.cube'), scene = die.querySelector('.scene'); sfx.roll(); die.classList.remove('ready', 'empty'); die.classList.add('rolling');
@@ -84,14 +83,13 @@ export function launch(app, cfg, game) {
       await new Promise((r) => setTimeout(r, dur + (fast ? 0 : 40)));
       die.classList.remove('rolling'); die.dataset.value = value; die.dataset.last = value;
     },
-    toast(t) { document.querySelectorAll('.toast').forEach((n) => n.remove()); const el = h('div', { class: 'toast', role: 'status' }, t); document.body.append(el); setTimeout(() => el.remove(), (app.e2e && app.e2e.fast) ? 50 : 1400); },
+    toast() { /* rule messages were removed on purpose: players know the rules */ },
     banner(t, seat) { const el = h('div', { class: 'vbanner', style: `--c:${SEAT_COLORS[seat]}`, role: 'status' }, icon('crown'), h('b', {}, t)); document.body.append(el); setTimeout(() => el.remove(), (app.e2e && app.e2e.fast) ? 80 : 1900); },
   };
   const top = [2, 3].map((s) => panels[s].el), bot = [1, 0].map((s) => panels[s].el);       // Seat 1/2 above, Seat 4/3 below
+  const pauseZone = h('button', { class: 'pausezone', 'aria-label': 'Pause', onclick: () => { sfx.click(); pause(app, m); } });
   app.show(h('div', { class: 'game', 'data-screen': 'game' },
-    h('div', { class: 'gtop' }, h('button', { class: 'iconbtn', 'aria-label': 'Pause', onclick: () => { sfx.click(); pause(app, m); } }, icon('pause')), h('div', { class: 'gtitle' }, 'LUDO'), h('span', { class: 'gspacer' })),
-    h('div', { class: 'gmain' },
-      h('div', { class: 'gpanels t' }, top), h('div', { class: 'boardwrap' }, canvas), h('div', { class: 'gpanels b' }, bot), hint)));
+    h('div', { class: 'gmain' }, h('div', { class: 'gpanels t' }, top), h('div', { class: 'boardwrap' }, canvas, pauseZone), h('div', { class: 'gpanels b' }, bot))));
   let prev = performance.now();
   const frame = (t) => { const dt = Math.min(50, t - prev); prev = t; if (app.match === m) { m.draw(canvas, dt); refresh(); app.raf = requestAnimationFrame(frame); } };
   app.raf = requestAnimationFrame(frame);

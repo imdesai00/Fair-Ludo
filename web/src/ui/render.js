@@ -1,8 +1,9 @@
 // Canvas board renderer. Flat classic Ludo look (white cells, strong colours, outlined safe stars, coloured lanes, arrows at the
 // lane mouths) with star-emblem coin tokens. Drawn at the device's full pixel density so it is crisp on a 344 PPI tablet.
-import { rotate, ringCell, columnCell, baseSlot, baseCenter, startIndex, isSafeIndex, TRACK, SEATS, TOKENS } from '../core/board.js';
+import { rotate, ringCell, columnCell, baseCenter, startIndex, STAR_OFFSET, TRACK, SEATS } from '../core/board.js';
 
 const N = 15;
+export const BOARD_RADIUS = 20;      // css px, equals the canvas border-radius
 // The board is mirrored left-right on screen so travel is CLOCKWISE (the engine's geometry is unchanged).
 const px = (cell, x) => (N - 1 - x + 0.5) * cell;
 const py = (cell, y) => (N - 1 - y + 0.5) * cell;
@@ -31,19 +32,13 @@ export function paintStatic(size, pal, dpr, activeSeats) {
   const col = (s) => (activeSeats[s] ? pal.soft[s] : off);       // softened board colours; the tokens keep the vivid ones
   ctx.fillStyle = pal.board; ctx.fillRect(0, 0, size, size);
 
-  for (let s = 0; s < SEATS; s++) {                         // yards: colour square, white inner square, four wells
+  for (let s = 0; s < SEATS; s++) {                         // yards: a plain colour square with a white inner square (no wells, no pattern)
     const a = toScreen(size, ...Object.values(rotate(-0.5, -0.5, s))), b = toScreen(size, ...Object.values(rotate(5.5, 5.5, s)));
     const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
     ctx.fillStyle = col(s); ctx.fillRect(x0, y0, c * 6, c * 6);
     const bc = toScreen(size, baseCenter(s).x, baseCenter(s).y);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(bc.x - c * 2, bc.y - c * 2, c * 4, c * 4);
     ctx.lineWidth = c * 0.05; ctx.strokeStyle = pal.line; ctx.strokeRect(bc.x - c * 2, bc.y - c * 2, c * 4, c * 4);
-    ctx.strokeRect(x0, y0, c * 6, c * 6);
-    for (let t = 0; t < TOKENS; t++) {
-      const p = baseSlot(s, t), q = toScreen(size, p.x, p.y);
-      ctx.beginPath(); ctx.arc(q.x, q.y, c * 0.58, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.06)'; ctx.fill();
-      ctx.lineWidth = c * 0.04; ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.stroke();
-    }
   }
 
   const cell = (x, y, fill) => { const q = toScreen(size, x, y); ctx.fillStyle = fill; ctx.fillRect(q.x - c / 2, q.y - c / 2, c, c); ctx.lineWidth = c * 0.035; ctx.strokeStyle = pal.line; ctx.strokeRect(q.x - c / 2, q.y - c / 2, c, c); };
@@ -52,29 +47,38 @@ export function paintStatic(size, pal, dpr, activeSeats) {
     for (let k = 0; k < 5; k++) { const p = columnCell(s, k); cell(p.x, p.y, col(s)); }
     const st = ringCell(startIndex(s)); cell(st.x, st.y, col(s));
   }
-  for (let i = 0; i < TRACK; i++) {                          // safe stars: outlined; on a start cell a white star
-    if (!isSafeIndex(i)) continue; const p = ringCell(i), q = toScreen(size, p.x, p.y), start = i % 13 === 0;
-    starPath(ctx, q.x, q.y, c * 0.34);
-    if (start) { ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill(); ctx.lineWidth = c * 0.04; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.stroke(); }
-    else { ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = c * 0.06; ctx.strokeStyle = pal.safeStar; ctx.stroke(); }
+  for (let i = 0; i < TRACK; i++) {                          // the only four visible stars; start squares are safe too but show no star
+    if (i % 13 !== STAR_OFFSET) continue; const p = ringCell(i), q = toScreen(size, p.x, p.y);
+    starPath(ctx, q.x, q.y, c * 0.34); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = c * 0.06; ctx.strokeStyle = pal.safeStar; ctx.stroke();
   }
   for (let s = 0; s < SEATS; s++) {                          // arrow at the mouth of each home lane
     const a = rotate(0, 7, s), b = rotate(1, 7, s), qa = toScreen(size, a.x, a.y), qb = toScreen(size, b.x, b.y);
-    arrow(ctx, qa.x + (qb.x - qa.x) * 0.12, qa.y + (qb.y - qa.y) * 0.12, qb.x - qa.x, qb.y - qa.y, c * 0.4, col(s));
+    arrow(ctx, qa.x - (qb.x - qa.x) * 0.06, qa.y - (qb.y - qa.y) * 0.06, qb.x - qa.x, qb.y - qa.y, c * 0.31, col(s));      // fully inside its own square
   }
   for (let s = 0; s < SEATS; s++) {                          // centre: four triangles meeting at the middle
     const A = toScreen(size, ...Object.values(rotate(5.5, 5.5, s))), B = toScreen(size, ...Object.values(rotate(5.5, 8.5, s))), C = toScreen(size, 7, 7);
     ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.closePath();
     ctx.fillStyle = col(s); ctx.fill(); ctx.lineWidth = c * 0.035; ctx.strokeStyle = pal.line; ctx.stroke();
   }
+  ctx.lineWidth = c * 0.12; ctx.strokeStyle = pal.line; ctx.beginPath();            // outline that follows the rounded frame exactly
+  if (ctx.roundRect) ctx.roundRect(c * 0.06, c * 0.06, size - c * 0.12, size - c * 0.12, BOARD_RADIUS - c * 0.06); else ctx.rect(c * 0.06, c * 0.06, size - c * 0.12, size - c * 0.12);
+  ctx.stroke();
   return cv;
 }
 
-/** A coin: dark rim for thickness, coloured face, inner ring, star emblem. */
-export function drawToken(ctx, x, y, r, color, dark, ink, lift = 0, scale = 1) {
-  const R = r * scale, th = R * 0.28, cy = y - lift;
+/** A coin: dark rim for thickness, coloured face, inner ring, star emblem. `glow` (0..1) adds a soft pulsing glow for movable coins. */
+export function drawToken(ctx, x, y, r, color, dark, ink, lift = 0, scale = 1, glow = 0) {
+  const R = r * scale, th = R * 0.22, cy = y - lift;
   ctx.beginPath(); ctx.ellipse(x, y + R * 0.62, R * 0.95, R * 0.36, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fill();
+  if (glow > 0) {
+    const g0 = ctx.createRadialGradient(x, cy, R * 0.4, x, cy, R * 2.1);
+    g0.addColorStop(0, `rgba(255,236,150,${0.85 * glow})`); g0.addColorStop(0.45, `rgba(255,214,90,${0.38 * glow})`); g0.addColorStop(1, 'rgba(255,214,90,0)');
+    ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(x, cy, R * 2.1, 0, 7); ctx.fill();
+  }
+  ctx.save();
+  if (glow > 0) { ctx.shadowColor = `rgba(255,226,120,${glow})`; ctx.shadowBlur = R * 0.9 * glow; }
   ctx.beginPath(); ctx.arc(x, cy + th, R, 0, 7); ctx.fillStyle = dark; ctx.fill();                                    // thickness
+  ctx.restore();
   ctx.beginPath(); ctx.arc(x, cy, R, 0, 7);
   const g = ctx.createRadialGradient(x - R * 0.35, cy - R * 0.4, R * 0.1, x, cy, R * 1.05);
   g.addColorStop(0, '#ffffffd0'); g.addColorStop(0.22, color); g.addColorStop(1, dark);

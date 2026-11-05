@@ -1,6 +1,6 @@
 // Runs one match: turn loop, input lock, animation. The dice are drawn by DiceService BEFORE the cosmetic roll animation starts.
 import { LudoGame, makeConfig, Phase, classicRules } from '../core/rules.js';
-import { SEATS, TOKENS, tokenSlot, HOME, tokenPosition, IN_BASE } from '../core/board.js';
+import { SEATS, TOKENS, tokenSlot, HOME, tokenPosition, IN_BASE, rotate } from '../core/board.js';
 import { createBot } from '../core/bots.js';
 import { clockSeed } from '../core/prng.js';
 import { sfx } from './audio.js';
@@ -71,7 +71,7 @@ export class MatchController {
         this.busy = true; app.ui.dieReady(seat, false);
         const restricted = g.mustRestrictRoll();           // Ludo: no third six, so after two sixes the draw is 1-5
         const roll = app.dice.roll(seat, p.id, restricted);   // <- the value is final here; everything below is presentation
-        if (restricted) { app.ui.toast('Two sixes in a row: this roll is 1-5', seat); sfx.restricted(); }
+        if (restricted) sfx.restricted();
         await app.ui.rollDie(seat, roll.value);
         if (!this.alive) return;
         await this.play(g.applyRoll(roll));
@@ -79,7 +79,7 @@ export class MatchController {
         this.highlight = g.legalMoves.map((m) => m.token);
         let token;
         if (auto) { await this.sleep(400); token = (bot || (this.autoBot ||= createBot(99))).chooseToken(g); }
-        else { this.busy = false; app.ui.hint('Tap a glowing token'); token = await this.waitInput('token'); if (token === null) return; }
+        else { this.busy = false; token = await this.waitInput('token'); if (token === null) return; }
         if (!this.alive) return;
         this.busy = true; this.highlight = [];
         await this.play(g.applyMove(token));
@@ -104,10 +104,10 @@ export class MatchController {
       }
       switch (e.kind) {
         case 'Rolled': if (e.value === 6) sfx.six(); await this.sleep(120); break;
-        case 'NoLegalMove': app.ui.toast('No move', e.seat); sfx.noMove(); await this.sleep(500); break;
+        case 'NoLegalMove': sfx.noMove(); await this.sleep(500); break;
         case 'TokenReleased': {
           sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot]; from.moving = true;
-          await this.tween(260, (k) => { from.x += (to.x - from.x) * k; from.y += (to.y - from.y) * k; from.lift = Math.sin(k * Math.PI) * 10; });
+          await this.tween(330, (k) => { from.x += (to.x - from.x) * k; from.y += (to.y - from.y) * k; from.lift = Math.sin(k * Math.PI) * 10; });
           from.lift = 0; from.moving = false; break;
         }
         case 'TokenMoved': await this.walk(e.seat, e.token, e.from, e.to); break;
@@ -117,7 +117,7 @@ export class MatchController {
           this.burst(p.x, p.y, SEAT_COLORS[e.seat], 20); await this.sleep(350); break;
         }
         case 'PlayerFinished': sfx.finish(); app.ui.banner(`${this.players[e.seat].name} finished #${e.value}`, e.seat); this.confetti(); await this.sleep(1100); break;
-        case 'ExtraRoll': app.ui.toast(['Six! Roll again', 'Kill! Roll again', 'Home! Roll again'][e.value] || 'Roll again', e.seat); await this.sleep(360); break;
+        case 'ExtraRoll': await this.sleep(300); break;
         default: break;
       }
     }
@@ -129,7 +129,7 @@ export class MatchController {
     for (let step = from + 1; step <= to; step++) {
       const a = { x: p.x, y: p.y }, b = tokenPosition(seat, token, step);
       sfx.step();
-      await this.tween(140, (k) => { p.x = a.x + (b.x - a.x) * k; p.y = a.y + (b.y - a.y) * k; p.lift = Math.sin(k * Math.PI) * 11; this.trail(p, seat); });
+      await this.tween(190, (k) => { p.x = a.x + (b.x - a.x) * k; p.y = a.y + (b.y - a.y) * k; p.lift = Math.sin(k * Math.PI) * 11; this.trail(p, seat); });
       p.pop = 0.22;                                          // small squash when the token lands on each square
     }
     p.lift = 0; p.moving = false; p.home = to === HOME; p.pop = 0.3;
@@ -155,7 +155,7 @@ export class MatchController {
     for (let step = fromProgress; step >= 0; step--) pts.push(tokenPosition(seat, token, step));
     pts.push(tokenPosition(seat, token, IN_BASE));            // the yard slot
     const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
-    const total = cum[cum.length - 1] || 1, dur = Math.min(1400, 520 + fromProgress * 20);
+    const total = cum[cum.length - 1] || 1, dur = Math.min(2100, 780 + fromProgress * 30);
     const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - ((-2 * k + 2) ** 3) / 2);
     await this.tween(dur, (k) => {
       const d = ease(k) * total; let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
@@ -168,7 +168,7 @@ export class MatchController {
     this.burst(p.x, p.y, SEAT_COLORS[seat], 6);
   }
 
-  trail(p, seat) { const t = this.trails[this.trails.length - 1]; if (!t || Math.hypot(t.x - p.x, t.y - p.y) > 0.12) this.trails.push({ x: p.x, y: p.y, seat, age: 0 }); }
+  trail(p, seat) { const t = this.trails[this.trails.length - 1]; if (!t || Math.hypot(t.x - p.x, t.y - p.y) > 0.05) this.trails.push({ x: p.x, y: p.y, seat, age: 0 }); }
 
   // ---------------------------------------------------------------- particles
   burst(x, y, color, n) {
@@ -179,6 +179,20 @@ export class MatchController {
   ring(x, y) { this.rings.push({ x, y, t: 0 }); }
 
   // ---------------------------------------------------------------- drawing
+  /** The yard (home corner) of the player whose turn it is pulses softly. */
+  drawYardPulse(ctx, size, theme) {
+    const g = this.game, seat = g.currentSeat; if (g.phase === Phase.GameOver || !this.players[seat]) return;
+    const c = size / 15, a = toScreen(size, ...Object.values(rotate(-0.5, -0.5, seat))), b = toScreen(size, ...Object.values(rotate(5.5, 5.5, seat)));
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), w = c * 6, pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.004);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const gr = ctx.createRadialGradient(x0 + w / 2, y0 + w / 2, w * 0.1, x0 + w / 2, y0 + w / 2, w * 0.78);
+    gr.addColorStop(0, `rgba(255,255,255,${0.1 + 0.2 * pulse})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gr; ctx.fillRect(x0, y0, w, w);
+    ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = c * (0.1 + 0.08 * pulse); ctx.strokeStyle = `rgba(255,255,255,${0.35 + 0.5 * pulse})`;
+    ctx.shadowColor = theme.seats[seat]; ctx.shadowBlur = c * (0.5 + 0.7 * pulse); ctx.strokeRect(x0 + c * 0.1, y0 + c * 0.1, w - c * 0.2, w - c * 0.2);
+    ctx.restore();
+  }
+
   draw(canvas, dt) {
     const dpr = Math.min(3.5, globalThis.devicePixelRatio || 1), size = Math.round(canvas.clientWidth);
     if (size < 40) return;
@@ -190,6 +204,7 @@ export class MatchController {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, size, size);
     const sh = this.shake > 0 ? Math.sin(this.tNow * 0.06) * this.shake * 3 : 0; this.shake = Math.max(0, this.shake - dt / 350);
     ctx.save(); ctx.translate(sh, 0); ctx.drawImage(this.staticCv, 0, 0, size, size);
+    this.drawYardPulse(ctx, size, theme);
     const c = size / 15, g = this.game;
     // Tokens sharing a square are shrunk and spread INSIDE that square (stack.js). A token that is travelling is never part of
     // a stack, and every token eases to its target size/offset, so nothing ever jumps from one square to another.
@@ -207,8 +222,20 @@ export class MatchController {
       const L = stackLayout(arr.length);
       arr.forEach((p, i) => { p.tdx = L.offsets[i][0]; p.tdy = L.offsets[i][1]; p.tsc = L.scale * (p.home ? 0.9 : 1); });
     }
-    for (const t of this.trails) t.age += dt; this.trails = this.trails.filter((t) => t.age < 320);
-    for (const t of this.trails) { const q = toScreen(size, t.x, t.y); ctx.globalAlpha = 0.42 * (1 - t.age / 320); ctx.beginPath(); ctx.arc(q.x, q.y, c * 0.2 * (1 - t.age / 420), 0, 7); ctx.fillStyle = theme.seats[t.seat]; ctx.fill(); }
+    // comet-style trail: a smooth tapering ribbon in the coin's colour with a bright core (drawn additively so it glows)
+    const TRAIL_MS = 520;
+    for (const t of this.trails) t.age += dt; this.trails = this.trails.filter((t) => t.age < TRAIL_MS);
+    if (this.trails.length > 1) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let i = 1; i < this.trails.length; i++) {
+        const a0 = this.trails[i - 1], b0 = this.trails[i]; if (a0.seat !== b0.seat || Math.hypot(a0.x - b0.x, a0.y - b0.y) > 1.6) continue;
+        const k = 1 - b0.age / TRAIL_MS, qa = toScreen(size, a0.x, a0.y), qb = toScreen(size, b0.x, b0.y);
+        ctx.beginPath(); ctx.moveTo(qa.x, qa.y); ctx.lineTo(qb.x, qb.y);
+        ctx.strokeStyle = theme.seats[b0.seat]; ctx.globalAlpha = 0.5 * k * k; ctx.lineWidth = c * 0.5 * k; ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.45 * k * k; ctx.lineWidth = c * 0.16 * k; ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
     const list = [];
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
@@ -219,10 +246,9 @@ export class MatchController {
     list.sort((a, b) => (a.p.dy - a.p.y) - (b.p.dy - b.p.y));
     for (const { s, t, p } of list) {
       const q = toScreen(size, p.x, p.y), ox = q.x + p.dx * c, oy = q.y + p.dy * c;     // stack offsets are in screen space
-      const hl = s === g.currentSeat && this.highlight.includes(t);
-      if (hl) { const pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.008); ctx.beginPath(); ctx.arc(ox, oy, c * (0.62 + 0.12 * pulse) * p.sc, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill(); ctx.lineWidth = c * 0.1; ctx.strokeStyle = theme.accent; ctx.stroke(); }
-      const bob = hl ? Math.abs(Math.sin(this.tNow * 0.008)) * c * 0.18 : 0;
-      drawToken(ctx, ox, oy, c * 0.36, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc * (1 + (p.pop || 0) * 0.5));
+      const hl = s === g.currentSeat && this.highlight.includes(t), pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.0065);
+      const bob = hl ? Math.abs(Math.sin(this.tNow * 0.0065)) * c * 0.12 : 0;
+      drawToken(ctx, ox, oy, c * 0.38, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc * (1 + (p.pop || 0) * 0.5), hl ? 0.55 + 0.45 * pulse : 0);
     }
     this.rings = this.rings.filter((r) => r.t < 1);
     for (const r of this.rings) { r.t += dt / 520; const q = toScreen(size, r.x, r.y); ctx.beginPath(); ctx.arc(q.x, q.y, c * (0.4 + r.t * 1.8), 0, 7); ctx.globalAlpha = Math.max(0, 1 - r.t); ctx.lineWidth = c * 0.16 * (1 - r.t) + 1; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1; }

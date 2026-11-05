@@ -36,5 +36,7 @@ test('route percent is distance travelled, 0..100', () => {
   assert.equal(g.currentSeat, engineSeatForNo(1));
   assert.equal(routePercent(g, 0), 0);
   for (let t = 0; t < 4; t++) g.progress[t] = 56; assert.equal(routePercent(g, 0), 100);
-  g.progress[0] = 0; g.progress[1] = -1; g.progress[2] = -1; g.progress[3] = -1; assert.equal(routePercent(g, 0), Math.round((100 * (1 / 57)) / 4));
+  g.progress[0] = 0; g.progress[1] = -1; g.progress[2] = -1; g.progress[3] = -1; assert.equal(routePercent(g, 0), Math.floor((100 * (1 / 57)) / 4));
+  for (let t = 0; t < 3; t++) g.progress[t] = 56; g.progress[3] = 55; assert.equal(routePercent(g, 0), 99, 'three home + one on the last square is NOT 100%');
+  g.progress[3] = 56; assert.equal(routePercent(g, 0), 100);
 });
