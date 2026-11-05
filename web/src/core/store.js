@@ -28,11 +28,18 @@ export function cleanAvatar(a, fallbackIndex = 0) {
 export const BOT_IDS = ['bot1', 'bot2', 'bot3'];
 const DEFAULT_BOT_AVATARS = [2, 1, 13];
 
+export const COIN_SHAPES = 5, DICE_THEMES = 6;
+/** Per-player cosmetics: coin shape 0-4 (round, hex, shield, diamond, scallop) and dice theme 0-5. */
+export function cleanStyle(s, fallback = { coin: 0, dice: 0 }) {
+  const n = (v, max, d) => (Number.isInteger(v) && v >= 0 && v < max ? v : d);
+  return { coin: n(s && s.coin, COIN_SHAPES, fallback.coin), dice: n(s && s.dice, DICE_THEMES, fallback.dice) };
+}
+
 export function cleanProfile(p, idx = 0) {
   if (!p || typeof p !== 'object') return null;
   const id = typeof p.id === 'string' && /^[a-z0-9]{3,16}$/.test(p.id) && !BOT_IDS.includes(p.id) ? p.id : null;
   if (!id) return null;
-  return { id, name: cleanName(p.name, `Player ${idx + 1}`), avatar: cleanAvatar(p.avatar, idx % AVATAR_COUNT) };
+  return { id, name: cleanName(p.name, `Player ${idx + 1}`), avatar: cleanAvatar(p.avatar, idx % AVATAR_COUNT), style: cleanStyle(p.style) };
 }
 
 export const defaultGlass = () => ({ mode: 'frosted', blur: 18, transparency: 55, progressive: true });
@@ -54,7 +61,7 @@ export function defaultSave() {
     version: 2,
     settings: defaultSettings(),
     profiles: [],
-    bots: BOT_IDS.map((id, i) => ({ id, name: `Bot ${i + 1}`, avatar: { t: 'e', i: DEFAULT_BOT_AVATARS[i] } })),
+    bots: BOT_IDS.map((id, i) => ({ id, name: `Bot ${i + 1}`, avatar: { t: 'e', i: DEFAULT_BOT_AVATARS[i] }, style: { coin: 0, dice: 0 } })),
     stats: Object.fromEntries(BOT_IDS.map((id) => [id, emptyStats()])),
     dice: Object.fromEntries(BOT_IDS.map((id) => [id, newDiceRecord()])),
     matchups: {},
@@ -81,7 +88,7 @@ export function normalizeSave(raw) {
   };
   const seen = new Set();
   d.profiles = (Array.isArray(raw.profiles) ? raw.profiles : []).map(cleanProfile).filter((p) => p && !seen.has(p.id) && seen.add(p.id)).slice(0, PROFILE_MAX);
-  d.bots = d.bots.map((b, i) => { const r = Array.isArray(raw.bots) ? raw.bots.find((x) => x && x.id === b.id) : null; return r ? { id: b.id, name: cleanName(r.name, b.name), avatar: cleanAvatar(r.avatar, DEFAULT_BOT_AVATARS[i]) } : b; });
+  d.bots = d.bots.map((b, i) => { const r = Array.isArray(raw.bots) ? raw.bots.find((x) => x && x.id === b.id) : null; return r ? { id: b.id, name: cleanName(r.name, b.name), avatar: cleanAvatar(r.avatar, DEFAULT_BOT_AVATARS[i]), style: cleanStyle(r.style) } : b; });
   const ids = new Set([...d.profiles.map((p) => p.id), ...BOT_IDS]);
   d.stats = {}; d.dice = {};
   for (const id of ids) { d.stats[id] = normalizeStats(raw.stats && raw.stats[id]); d.dice[id] = normalizeDiceRecord(raw.dice && raw.dice[id]); }

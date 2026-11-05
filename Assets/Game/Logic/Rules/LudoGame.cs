@@ -193,19 +193,28 @@ namespace Ludo.Logic
             int index = Board.RingIndex(seat, landingProgress);
             if (rules.SafeSquares && Board.IsSafeIndex(index)) return;
 
+            // Only the single most advanced opponent token on the square is killed.
+            int slot = VictimSlot(seat, landingProgress);
+            if (slot >= 0) { count = 1; victimProgress = progress[slot]; }
+        }
+
+        int VictimSlot(int seat, int landingProgress)
+        {
+            if (!Board.IsOnRing(landingProgress)) return -1;
+            int index = Board.RingIndex(seat, landingProgress);
+            if (rules.SafeSquares && Board.IsSafeIndex(index)) return -1;
+            int best = -1, bestP = -1;
             for (int s = 0; s < Board.SeatCount; s++)
             {
                 if (s == seat || !active[s]) continue;
                 for (int t = 0; t < Board.TokensPerSeat; t++)
                 {
-                    int p = progress[Board.TokenSlot(s, t)];
-                    if (Board.IsOnRing(p) && Board.RingIndex(s, p) == index)
-                    {
-                        count++;
-                        victimProgress += p;
-                    }
+                    int slot = Board.TokenSlot(s, t);
+                    int p = progress[slot];
+                    if (Board.IsOnRing(p) && Board.RingIndex(s, p) == index && p > bestP) { best = slot; bestP = p; }
                 }
             }
+            return best;
         }
 
         void ExecuteMove(Move move, List<GameEvent> events)
@@ -222,18 +231,14 @@ namespace Ludo.Logic
             if (move.CaptureCount > 0)
             {
                 int index = Board.RingIndex(seat, move.To);
-                for (int s = 0; s < Board.SeatCount; s++)
+                int slot = VictimSlot(seat, move.To);
+                if (slot >= 0)
                 {
-                    if (s == seat || !active[s]) continue;
-                    for (int t = 0; t < Board.TokensPerSeat; t++)
-                    {
-                        int slot = Board.TokenSlot(s, t);
-                        int p = progress[slot];
-                        if (!Board.IsOnRing(p) || Board.RingIndex(s, p) != index) continue;
-                        progress[slot] = Board.InBase;
-                        events.Add(GameEvent.Captured(seat, move.Token, s, t, p, index));
-                        captured = true;
-                    }
+                    int s = slot / Board.TokensPerSeat, t = slot % Board.TokensPerSeat;
+                    int p = progress[slot];
+                    progress[slot] = Board.InBase;
+                    events.Add(GameEvent.Captured(seat, move.Token, s, t, p, index));
+                    captured = true;
                 }
             }
 

@@ -1,12 +1,15 @@
 // Runs one match: turn loop, input lock, animation. The dice are drawn by DiceService BEFORE the cosmetic roll animation starts.
 import { LudoGame, makeConfig, Phase, classicRules } from '../core/rules.js';
 import { SEATS, TOKENS, tokenSlot, HOME, tokenPosition, IN_BASE, rotate } from '../core/board.js';
+
+// Where a coin is DRAWN for a given progress (view layer: pulled-in yard slots, one shared centre spot at home).
+const visualPos = (seat, token, progress) => (progress === IN_BASE ? yardSlot(seat, token) : progress === HOME ? homeCentre(seat) : tokenPosition(seat, token, progress));
 import { createBot } from '../core/bots.js';
 import { clockSeed } from '../core/prng.js';
 import { sfx } from './audio.js';
 import { boardPalette, SEAT_COLORS } from './theme.js';
 import { SEAT_INFO } from '../core/seats.js';
-import { paintStatic, drawToken, toScreen, fromScreen, YARD_WHITE } from './render.js';
+import { paintStatic, drawToken, toScreen, fromScreen, geom, yardSlot, homeCell, homeCentre, YARD_WHITE } from './render.js';
 import { stackLayout } from './stack.js';
 
 const sleepReal = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,7 +37,7 @@ export class MatchController {
   async gate() { while (this.paused && this.alive) await sleepReal(40); }
   syncPositions() {
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
-      const p = tokenPosition(s, t, this.game.getProgress(s, t));
+      const p = visualPos(s, t, this.game.getProgress(s, t));
       this.pos[tokenSlot(s, t)] = { x: p.x, y: p.y, lift: 0, dx: 0, dy: 0, sc: 1, moving: false, home: this.game.getProgress(s, t) === HOME, base: this.game.getProgress(s, t) === IN_BASE };
     }
   }
@@ -110,7 +113,8 @@ export class MatchController {
         case 'NoLegalMove': sfx.noMove(); await this.sleep(500); break;
         case 'TokenReleased': {
           sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot]; from.moving = true; from.base = false;
-          await this.tween(330, (k) => { from.x += (to.x - from.x) * k; from.y += (to.y - from.y) * k; from.lift = Math.sin(k * Math.PI) * 10; });
+          const a0 = { x: from.x, y: from.y };
+          await this.tween(560, (k) => { const e2 = k < 0.5 ? 2 * k * k : 1 - ((-2 * k + 2) ** 2) / 2; from.x = a0.x + (to.x - a0.x) * e2; from.y = a0.y + (to.y - a0.y) * e2; from.lift = Math.sin(k * Math.PI) * 14; });
           from.lift = 0; from.moving = false; break;
         }
         case 'TokenMoved': await this.walk(e.seat, e.token, e.from, e.to); break;
@@ -130,7 +134,7 @@ export class MatchController {
     const slot = tokenSlot(seat, token), p = this.pos[slot];
     p.moving = true; p.home = false; p.base = false;
     for (let step = from + 1; step <= to; step++) {
-      const a = { x: p.x, y: p.y }, b = tokenPosition(seat, token, step);
+      const a = { x: p.x, y: p.y }, b = visualPos(seat, token, step);
       sfx.step();
       await this.tween(190, (k) => { p.x = a.x + (b.x - a.x) * k; p.y = a.y + (b.y - a.y) * k; p.lift = Math.sin(k * Math.PI) * 11; this.trail(p, seat); });
       p.pop = 0.22;                                          // small squash when the token lands on each square
@@ -147,7 +151,7 @@ export class MatchController {
       const key = `${e.seat}>${e.otherSeat}`; ms.cap[key] = (ms.cap[key] || 0) + 1;
       const q = this.pos[tokenSlot(e.otherSeat, e.otherToken)]; this.burst(q.x, q.y, SEAT_COLORS[e.otherSeat], 14); this.ring(q.x, q.y);
     }
-    await this.sleep(220);                                    // let the kill register before the victims head home
+    await this.sleep(320);                                    // let the kill register before the victims head home
     await Promise.all(batch.map((e) => this.traceBack(e.otherSeat, e.otherToken, e.from)));
     void first;
   }
@@ -156,9 +160,9 @@ export class MatchController {
     const p = this.pos[tokenSlot(seat, token)]; p.moving = true; p.home = false; p.base = false;
     const pts = [];
     for (let step = fromProgress; step >= 0; step--) pts.push(tokenPosition(seat, token, step));
-    pts.push(tokenPosition(seat, token, IN_BASE));            // the yard slot
+    pts.push(visualPos(seat, token, IN_BASE));            // the yard slot
     const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
-    const total = cum[cum.length - 1] || 1, dur = Math.min(2100, 780 + fromProgress * 30);
+    const total = cum[cum.length - 1] || 1, dur = Math.min(2900, 1050 + fromProgress * 40);
     const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - ((-2 * k + 2) ** 3) / 2);
     await this.tween(dur, (k) => {
       const d = ease(k) * total; let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
@@ -185,53 +189,62 @@ export class MatchController {
   /** The yard (home corner) of the player whose turn it is pulses softly. */
   drawYardPulse(ctx, size, theme) {
     const g = this.game, seat = g.currentSeat; if (g.phase === Phase.GameOver || !this.players[seat]) return;
-    const c = size / 15, a = toScreen(size, ...Object.values(rotate(-0.5, -0.5, seat))), b = toScreen(size, ...Object.values(rotate(5.5, 5.5, seat)));
+    const c = geom(size).c, a = toScreen(size, ...Object.values(rotate(-0.5, -0.5, seat))), b = toScreen(size, ...Object.values(rotate(5.5, 5.5, seat)));
     const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), w = c * 6, pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.004), inner = c * YARD_WHITE_CELLS, ix = x0 + (w - inner) / 2, iy = y0 + (w - inner) / 2;
     // only the coloured band of the yard brightens, and only very slightly (no border, no glow)
-    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, w); ctx.rect(ix, iy, inner, inner);
-    ctx.fillStyle = `rgba(255,255,255,${0.03 + 0.1 * pulse})`; ctx.fill('evenodd'); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, w); if (ctx.roundRect) ctx.roundRect(ix, iy, inner, inner, c * 0.5); else ctx.rect(ix, iy, inner, inner);
+    ctx.fillStyle = `rgba(255,255,255,${0.07 + 0.2 * pulse})`; ctx.fill('evenodd'); ctx.restore();
   }
 
   draw(canvas, dt) {
     const dpr = Math.min(3.5, globalThis.devicePixelRatio || 1), size = Math.round(canvas.clientWidth);
     if (size < 40) return;
-    if (canvas.width !== Math.round(size * dpr)) { canvas.width = canvas.height = Math.round(size * dpr); }
+    if (canvas.width !== Math.round(size * dpr)) { canvas.width = canvas.height = Math.round(size * dpr); this.staticKey = ''; }
     this.size = size; this.tNow += dt;
     const theme = boardPalette(), key = `${size}|${dpr}|${this.players.map(Boolean)}`;
-    if (key !== this.staticKey) { this.staticCv = paintStatic(size, theme, dpr, this.players.map(Boolean)); this.staticKey = key; }
+    if (key !== this.staticKey) { this.staticCv = paintStatic(size, theme, dpr, this.players.map(Boolean), this.staticEl); this.staticKey = key; }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, size, size);
     const sh = this.shake > 0 ? Math.sin(this.tNow * 0.06) * this.shake * 3 : 0; this.shake = Math.max(0, this.shake - dt / 350);
-    ctx.save(); ctx.translate(sh, 0); ctx.drawImage(this.staticCv, 0, 0, size, size);
+    if (this.wrapEl && sh !== this.lastShake) { this.wrapEl.style.transform = sh ? `translateX(${sh.toFixed(2)}px)` : ''; this.lastShake = sh; }
+    ctx.save();
     this.drawYardPulse(ctx, size, theme);
-    const c = size / 15, g = this.game;
+    const c = geom(size).c, g = this.game;
     // Tokens sharing a square are shrunk and spread INSIDE that square (stack.js). A token that is travelling is never part of
     // a stack, and every token eases to its target size/offset, so nothing ever jumps from one square to another.
     const groups = new Map();
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
       if (!this.players[s]) continue; const p = this.pos[tokenSlot(s, t)];
-      if (p.moving) continue;
+      if (p.moving || p.home) continue;
       const k = `${Math.round(p.x * 20)},${Math.round(p.y * 20)}`;
       (groups.get(k) || groups.set(k, []).get(k)).push(p);
     }
     const ease = 1 - Math.exp(-dt / 70);
     for (const p of this.pos) { p.tdx = 0; p.tdy = 0; p.tsc = p.home ? 0.62 : p.base ? YARD_COIN : 1; }
+    for (let s = 0; s < SEATS; s++) {                         // finished coins: symmetric layout inside the home triangle
+      const done = []; for (let t = 0; t < TOKENS; t++) { const p = this.pos[tokenSlot(s, t)]; if (this.players[s] && p.home && !p.moving) done.push(p); }
+      if (!done.length) continue;
+      const centre = toScreen(size, homeCentre(s).x, homeCentre(s).y);
+      done.forEach((p, i) => { const hc = homeCell(s, i, done.length), q = toScreen(size, hc.x, hc.y); p.tdx = (q.x - centre.x) / c; p.tdy = (q.y - centre.y) / c; p.tsc = done.length > 2 ? 0.55 : 0.62; });
+    }
     for (const arr of groups.values()) {
       if (arr.length < 2) continue;
       const L = stackLayout(arr.length);
       arr.forEach((p, i) => { p.tdx = L.offsets[i][0]; p.tdy = L.offsets[i][1]; p.tsc = L.scale * (p.home ? 0.9 : 1); });
     }
-    // comet-style trail: a smooth tapering ribbon in the coin's colour with a bright core (drawn additively so it glows)
-    const TRAIL_MS = 520;
+    // comet-style trail: a tapering ribbon in the coin's colour. Plain alpha blending (an additive glow is invisible on the white
+    // squares), a darker edge for contrast on white and a lighter core.
+    const TRAIL_MS = 760;
     for (const t of this.trails) t.age += dt; this.trails = this.trails.filter((t) => t.age < TRAIL_MS);
     if (this.trails.length > 1) {
-      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       for (let i = 1; i < this.trails.length; i++) {
         const a0 = this.trails[i - 1], b0 = this.trails[i]; if (a0.seat !== b0.seat || Math.hypot(a0.x - b0.x, a0.y - b0.y) > 1.6) continue;
         const k = 1 - b0.age / TRAIL_MS, qa = toScreen(size, a0.x, a0.y), qb = toScreen(size, b0.x, b0.y);
         ctx.beginPath(); ctx.moveTo(qa.x, qa.y); ctx.lineTo(qb.x, qb.y);
-        ctx.strokeStyle = theme.seats[b0.seat]; ctx.globalAlpha = 0.5 * k * k; ctx.lineWidth = c * 0.5 * k; ctx.stroke();
-        ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.45 * k * k; ctx.lineWidth = c * 0.16 * k; ctx.stroke();
+        ctx.strokeStyle = theme.seatDark[b0.seat]; ctx.globalAlpha = 0.5 * k; ctx.lineWidth = c * 0.46 * k + 1; ctx.stroke();
+        ctx.strokeStyle = theme.seats[b0.seat]; ctx.globalAlpha = 0.9 * k; ctx.lineWidth = c * 0.34 * k + 1; ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.5 * k; ctx.lineWidth = c * 0.1 * k; ctx.stroke();
       }
       ctx.restore();
     }
@@ -247,7 +260,7 @@ export class MatchController {
       const q = toScreen(size, p.x, p.y), ox = q.x + p.dx * c, oy = q.y + p.dy * c;     // stack offsets are in screen space
       const hl = s === g.currentSeat && this.highlight.includes(t), pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.0065);
       const bob = hl ? Math.abs(Math.sin(this.tNow * 0.0065)) * c * 0.12 : 0;
-      drawToken(ctx, ox, oy, c * 0.355, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc * (1 + (p.pop || 0) * 0.5), hl ? 0.55 + 0.45 * pulse : 0);
+      drawToken(ctx, ox, oy, c * 0.355, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc * (1 + (p.pop || 0) * 0.5), hl ? 0.55 + 0.45 * pulse : 0, (this.players[s].style || {}).coin | 0);
     }
     this.rings = this.rings.filter((r) => r.t < 1);
     for (const r of this.rings) { r.t += dt / 520; const q = toScreen(size, r.x, r.y); ctx.beginPath(); ctx.arc(q.x, q.y, c * (0.4 + r.t * 1.8), 0, 7); ctx.globalAlpha = Math.max(0, 1 - r.t); ctx.lineWidth = c * 0.16 * (1 - r.t) + 1; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1; }
@@ -257,5 +270,8 @@ export class MatchController {
       const q = toScreen(size, f.x, f.y); ctx.globalAlpha = Math.max(0, f.life); ctx.beginPath(); ctx.arc(q.x, q.y, f.r * c, 0, 7); ctx.fillStyle = f.color; ctx.fill(); ctx.globalAlpha = 1;
     }
     ctx.restore();
+    // Does the next frame need the full 60 fps? (anything moving or easing) Otherwise the loop idles at ~30 fps.
+    let easing = false; for (const p of this.pos) if (p.moving || Math.abs(p.dx - p.tdx) > 0.002 || Math.abs(p.dy - p.tdy) > 0.002 || Math.abs(p.sc - p.tsc) > 0.002 || (p.pop || 0) > 0.01) { easing = true; break; }
+    this.anim = easing || this.fx.length > 0 || this.rings.length > 0 || this.trails.length > 0 || this.shake > 0;
   }
 }

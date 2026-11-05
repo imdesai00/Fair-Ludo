@@ -4,13 +4,15 @@ import { avatarEl, AVATARS } from './avatars.js';
 import { cropPhoto } from './crop.js';
 import { sfx, EVENTS, VARIANTS, play, synth, playClip, configure, context, forgetBuffer } from './audio.js';
 import { library, MAX_PER_EVENT, MAX_SECONDS } from './soundlib.js';
-import { THEMES, SEAT_COLORS, resolveMode } from './theme.js';
+import { THEMES, SEAT_COLORS, resolveMode, boardPalette } from './theme.js';
+import { paintStatic, toScreen, yardSlot, geom, paintCoinAt, COIN_NAMES } from './render.js';
+import { makeCube } from './game.js';
 import { artSvg, ART_KINDS, ART_NAMES } from './art.js';
 import { LIVE_KINDS, LIVE_NAMES } from './live.js';
 import { THEME_ART, THEME_LIVE, previewLive } from './bg.js';
 import { SEAT_INFO, engineSeatForNo } from '../core/seats.js';
 import { LudoGame } from '../core/rules.js';
-import { allPlayers, playerById, cleanName, newProfileId, PROFILE_MAX, defaultSave, load } from '../core/store.js';
+import { allPlayers, playerById, cleanName, newProfileId, PROFILE_MAX, defaultSave, load, cleanStyle, COIN_SHAPES, DICE_THEMES } from '../core/store.js';
 import { resetStats, emptyStats } from '../core/stats.js';
 
 const seatColour = (no) => SEAT_COLORS[SEAT_INFO[no - 1].engine];
@@ -38,9 +40,7 @@ export function home(app) {
       tile('chart', 'Statistics', 'Leaderboard and analytics', () => app.nav.stats(app.nav.home)),
       tile('clock', 'Match History', `${d.history.length} matches`, () => app.nav.history()),
       tile('dice', 'Dice Fairness', 'Verify every roll', () => app.nav.fairness(app.nav.home)),
-      tile('palette', 'Themes', THEMES[d.settings.theme].name, () => app.nav.appearance(app.nav.home)),
-      tile('sound', 'Sound & Feedback', d.settings.sound ? 'On' : 'Off', () => app.nav.soundFeedback(app.nav.home)),
-      tile('gear', 'Settings', 'Bots, animation, data', () => app.nav.settings(app.nav.home)))));
+      tile('gear', 'Settings', 'Themes, sound, data', () => app.nav.settings(app.nav.home)))));
 }
 
 // ------------------------------------------------------------------ match setup
@@ -72,7 +72,8 @@ export function setup(app) {
     const problem = humans < 1 ? 'At least one human player is needed.' : slots.some((s) => s.kind === 'human' && !s.profileId) ? (d.profiles.length ? 'Choose a player for every human seat.' : 'Create a player profile first.') : '';
     app.show(screen(app, 'setup', 'New Match', app.nav.home,
       h('p', { class: 'lead' }, 'Everyone keeps the same seat and colour every game, so sit where your colour is.'),
-      h('div', { class: 'seatgrid' }, cards),
+      h('div', { class: 'seatgrid' }, [0, 1, 3, 2].map((i) => cards[i])),            // Seat 1, Seat 2 / Seat 4 (bottom-left), Seat 3 (bottom-right)
+      stylePanel(app, slots, render),
       h('div', { class: 'summary surface' }, h('span', {}, `${humans} human${humans === 1 ? '' : 's'} · ${bots} bot${bots === 1 ? '' : 's'}`),
         d.profiles.length === 0 ? btn('Create profile', () => app.nav.profileEdit(null, setup.bind(null, app)), 'alt sm', 'plus') : h('span', {})),
       problem && h('div', { class: 'problem', role: 'alert' }, problem),
@@ -81,13 +82,55 @@ export function setup(app) {
   render();
 }
 
+/** A name typed at match setup becomes a saved profile straight away (so it keeps stats and shows up in Profiles). */
+function addTyped(app, name) {
+  const d = app.data, existing = d.profiles.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (existing) return existing;
+  if (d.profiles.length >= PROFILE_MAX) return null;
+  const p = { id: newProfileId(), name, avatar: { t: 'e', i: d.profiles.length % AVATARS.length }, style: { coin: d.profiles.length % COIN_SHAPES, dice: 0 } };
+  d.profiles.push(p); d.stats[p.id] = emptyStats(); app.persist(); return p;
+}
+
+const DICE_NAMES = ['Classic', 'Midnight', 'Ruby', 'Ocean', 'Gold', 'Neon'];
+let styleSeat = 0;
+/** The lower half of match setup: pick a coin shape and a dice theme for each player, with a live board preview. */
+function stylePanel(app, slots, rerender) {
+  const d = app.data; let botNo = 0;
+  const who = slots.map((s) => (s.kind === 'bot' ? d.bots[botNo++] || null : d.profiles.find((p) => p.id === s.profileId) || null));
+  if (!who[styleSeat]) styleSeat = who.findIndex(Boolean);
+  const sel = who[styleSeat];
+  const order = [0, 1, 3, 2];
+  const chips = h('div', { class: 'chips' }, order.filter((i) => who[i]).map((i) => h('button', { class: `chip-btn avchip ${i === styleSeat ? 'on' : ''}`, 'data-style-seat': SEAT_INFO[i].no, style: `--c:${seatColour(i + 1)}`, onclick: () => { styleSeat = i; rerender(); } }, avatarEl(who[i].avatar, 26), who[i].name)));
+  if (!sel) return h('div', { class: 'card surface style-panel' }, h('b', {}, 'Choose players to style their coins and dice.'));
+  sel.style = cleanStyle(sel.style);
+  const set = (k, v) => { sel.style = { ...sel.style, [k]: v }; app.persist(); sfx.click(); rerender(); };
+  const col = SEAT_COLORS[SEAT_INFO[styleSeat].engine], pal = boardPalette();
+  const coinBtn = (i) => { const cv = h('canvas', { width: 96, height: 96, style: 'width:48px;height:48px' }); const g = cv.getContext('2d'); g.scale(2, 2); paintCoinAt(g, 24, 24, 17, col, pal.seatDark[SEAT_INFO[styleSeat].engine], pal.line, i);
+    return h('button', { class: `opt ${sel.style.coin === i ? 'on' : ''}`, 'data-coin': i, 'aria-label': COIN_NAMES[i], onclick: () => set('coin', i) }, cv, h('small', {}, COIN_NAMES[i])); };
+  const diceBtn = (i) => h('button', { class: `opt ${sel.style.dice === i ? 'on' : ''}`, 'data-dice': i, 'aria-label': `${DICE_NAMES[i]} dice`, onclick: () => set('dice', i) }, h('div', { class: 'dpv', 'data-dt': i, style: '--d:44px' }, makeCube()), h('small', {}, DICE_NAMES[i]));
+  // live preview: the real board with everyone's coins in their yards (each player's own shape) and a few on the track
+  const SZ = 300, dpr = Math.min(2, globalThis.devicePixelRatio || 1), cv = h('canvas', { class: 'miniboard', width: SZ * dpr, height: SZ * dpr, style: `width:${SZ}px;height:${SZ}px` });
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  g.drawImage(paintStatic(SZ, pal, dpr, slots.map(() => true).map((_, i) => true)), 0, 0, SZ, SZ);
+  const c = geom(SZ).c;
+  SEAT_INFO.forEach((info, i) => { const w = who[i]; if (!w) return; const st = cleanStyle(w.style);
+    for (let t = 0; t < 4; t++) { const sp = yardSlot(info.engine, t), q = toScreen(SZ, sp.x, sp.y); paintCoinAt(g, q.x, q.y, c * 0.355 * 1.36, SEAT_COLORS[info.engine], pal.seatDark[info.engine], pal.line, st.coin); } });
+  return h('div', { class: 'card surface style-panel', 'data-panel': 'style' },
+    h('h3', { class: 'sect' }, 'Coins & dice'), chips,
+    h('div', { class: 'style-grid' }, cv, h('div', { class: 'style-opts' },
+      h('div', { class: 'lbl' }, `${sel.name}'s coin`), h('div', { class: 'optrow' }, Array.from({ length: COIN_SHAPES }, (_, i) => coinBtn(i))),
+      h('div', { class: 'lbl' }, `${sel.name}'s dice`), h('div', { class: 'optrow' }, Array.from({ length: DICE_THEMES }, (_, i) => diceBtn(i))))));
+}
+
 function pickProfile(app, slotIndex, rerender) {
   const d = app.data, used = new Set(d.setup.filter((s, i) => i !== slotIndex && s.kind === 'human').map((s) => s.profileId));
   const close = () => modal.remove();
+  const nm = h('input', { type: 'text', maxlength: 12, placeholder: 'Type a new name', 'aria-label': 'New player name', 'data-field': 'typed-name' });
   const modal = h('div', { class: 'modal', 'data-modal': 'pick', onclick: (e) => e.target === modal && close() }, h('div', { class: 'card surface' },
     h('h2', {}, `${SEAT_INFO[slotIndex].position} · ${SEAT_INFO[slotIndex].colour}`),
     d.profiles.length ? d.profiles.map((p) => h('button', { class: 'row profile-row', 'data-profile': p.id, disabled: used.has(p.id), onclick: () => { sfx.click(); d.setup[slotIndex].profileId = p.id; app.persist(); close(); rerender(); } },
       avatarEl(p.avatar, 48), h('div', { class: 'grow' }, h('b', {}, p.name), h('small', {}, used.has(p.id) ? 'Already seated' : `${app.data.stats[p.id] ? app.data.stats[p.id].played : 0} played`)))) : h('p', {}, 'No players yet.'),
+    h('form', { class: 'typed', onsubmit: (e) => { e.preventDefault(); const v = cleanName(nm.value, ''); if (!v) return; sfx.click(); const p = addTyped(app, v); d.setup[slotIndex].profileId = p.id; close(); rerender(); } }, nm, h('button', { class: 'btn primary sm', type: 'submit' }, 'Add & seat')),
     btn('New player', () => { close(); app.nav.profileEdit(null, () => { const p = d.profiles[d.profiles.length - 1]; if (p && !d.setup[slotIndex].profileId) d.setup[slotIndex].profileId = p.id; setup(app); }); }, 'alt', 'plus'),
     btn('Close', close, 'alt sm')));
   document.body.append(modal);
@@ -210,6 +253,9 @@ export function soundFeedback(app, onBack) {
 export function settings(app, onBack) {
   const s = app.data.settings;
   const render = () => app.show(screen(app, 'settings', 'Settings', onBack,
+    h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Look & sound'),
+      h('button', { class: 'row profile-row', 'data-go': 'themes', onclick: () => { sfx.click(); app.nav.appearance(() => app.nav.settings(onBack)); } }, icon('palette', 'big'), h('div', { class: 'grow', style: 'text-align:left' }, h('b', {}, 'Themes'), h('small', {}, `${THEMES[s.theme].name} · light, dark, glass, wallpapers`)), icon('edit')),
+      h('button', { class: 'row profile-row', 'data-go': 'sound', onclick: () => { sfx.click(); app.nav.soundFeedback(() => app.nav.settings(onBack)); } }, icon('sound', 'big'), h('div', { class: 'grow', style: 'text-align:left' }, h('b', {}, 'Sound & Feedback'), h('small', {}, s.gameSound === false ? 'Off' : 'On')), icon('edit'))),
     h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Rules'), h('p', { class: 'rules' },
       'Classic Ludo. A six lets you leave the yard and roll again. A kill or a token reaching home gives another roll. Stars and start squares are safe. You need the exact number to finish. No more than two sixes in a row: after two, the next roll is 1-5. Tap to move; if only one move exists it is played for you.')),
     h('div', { class: 'card surface' }, h('div', { class: 'lbl' }, 'Data on this device'),

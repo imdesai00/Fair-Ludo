@@ -50,13 +50,8 @@ namespace Ludo.Logic.Tests
                 }
             }
 
-            foreach (var kv in seen)
-            {
-                bool mixed = (kv.Value & (kv.Value - 1)) != 0; // more than one colour on the square
-                if (!mixed) continue;
-                Assert.IsTrue(g.Rules.SafeSquares && Board.IsSafeIndex(kv.Key),
-                    $"rival tokens coexist on unsafe square {kv.Key}");
-            }
+            // Rival tokens may legitimately share an unsafe square: a landing token kills only the
+            // most advanced one, so the rest of a pile survives alongside the mover.
 
             if (g.Rules.ThreeSixesForfeit) Assert.That(g.ConsecutiveSixes, Is.InRange(0, 2));
             Assert.AreEqual(g.Phase == GamePhase.GameOver, g.FinishOrder.Count == g.ActiveCount);

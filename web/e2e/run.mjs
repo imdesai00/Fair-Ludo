@@ -31,6 +31,7 @@ async function session(viewport, tag, fn, query = '', scale = 2.67, colorScheme 
   check(external.length === 0, `${tag}: no network requests outside the app ${external.join(',')}`);
   await ctx.close();
 }
+const sub = async (page, name) => { if (await page.locator('[data-screen=menu]').count()) await click(page, 'Settings'); await click(page, name); };
 const shot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.png`) });
 const click = async (page, text) => { await page.getByRole('button', { name: text, exact: false }).first().click(); };
 const fits = (page) => page.evaluate(() => [...document.querySelectorAll('.gp:not(.empty),.die,canvas.board,.gtop')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }));
@@ -56,7 +57,7 @@ await session(PAD, 'tablet', async (page, tag) => {
   await click(page, 'New Match'); await page.waitForSelector('[data-screen=setup]');
   check((await page.locator('.problem').innerText()).length > 0 && await page.getByRole('button', { name: 'Start game' }).isDisabled(), `${tag}: cannot start without a human profile`);
   const heads = await page.locator('.seatcard').allInnerTexts();
-  check(['Seat 1', 'Top-left', 'Red'].every((t) => heads[0].includes(t)) && ['Seat 2', 'Top-right', 'Green'].every((t) => heads[1].includes(t)) && ['Seat 3', 'Bottom-right', 'Yellow'].every((t) => heads[2].includes(t)) && ['Seat 4', 'Bottom-left', 'Blue'].every((t) => heads[3].includes(t)), `${tag}: setup labels each seat with its corner and colour`);
+  check(['Seat 1', 'Top-left', 'Red'].every((t) => heads[0].includes(t)) && ['Seat 2', 'Top-right', 'Green'].every((t) => heads[1].includes(t)) && ['Seat 4', 'Bottom-left', 'Blue'].every((t) => heads[2].includes(t)) && ['Seat 3', 'Bottom-right', 'Yellow'].every((t) => heads[3].includes(t)), `${tag}: setup shows Seat 1, Seat 2 on top and Seat 4 (bottom-left) then Seat 3 (bottom-right) below, each with corner and colour`);
   await back(page); await click(page, 'Profiles'); await page.waitForSelector('[data-screen=profiles]');
   check((await page.locator('[data-profile]').count()) === 3, `${tag}: three permanent bot profiles listed`);
   check((await page.locator('.av-btn').count()) === 0, `${tag}: (avatar picker only inside the editor)`);
@@ -77,7 +78,7 @@ await session(PAD, 'tablet', async (page, tag) => {
   // setup: seats, constraints
   await click(page, 'New Match'); await page.waitForSelector('[data-screen=setup]');
   const names = await page.locator('.seatcard .occ-text b').allInnerTexts();
-  check(names[0] === 'Asha' && names[1] === 'Bot 1' && names[2] === 'Rex' && names[3] === 'Bot 3', `${tag}: default seating Asha + bots (${names.join(',')})`);
+  check(names[0] === 'Asha' && names[1] === 'Bot 1' && names[3] === 'Rex' && names[2] === 'Bot 3', `${tag}: default seating Asha + bots (${names.join(',')})`);
   await page.locator('.seatcard[data-seat="2"] .seg button', { hasText: 'Human' }).click();
   check((await page.locator('.seatcard[data-seat="2"] .occ-text b').innerText()) === 'Ravi', `${tag}: second human auto-filled from profiles`);
   await page.locator('.seatcard[data-seat="1"] .seg button', { hasText: 'Bot' }).click(); await page.locator('.seatcard[data-seat="2"] .seg button', { hasText: 'Bot' }).click();
@@ -119,7 +120,7 @@ await session(PAD, 'tablet', async (page, tag) => {
   await page.getByLabel('Pause').click(); await page.waitForSelector('[data-modal=pause]'); await shot(page, 'pause');
   await click(page, 'Dice Fairness'); await page.waitForSelector('[data-screen=fairness]'); await shot(page, 'fairness');
   const txt = await page.locator('[data-screen=fairness]').innerText();
-  check(/after two sixes in a row, the next roll is 1-5/.test(txt) && /Longest/i.test(txt) && /This session/.test(txt) && /Lifetime/.test(txt) && /median/.test(txt), `${tag}: fairness screen content`);
+  check(/after two sixes in a row, the next roll is 1-5/.test(txt) && /Longest/i.test(txt) && /this match/i.test(txt) && !/Lifetime/.test(txt) && /median/.test(txt), `${tag}: pause fairness shows this match only (no Lifetime tab)`);
   await back(page); await page.waitForSelector('[data-modal=pause] h2'); await click(page, 'Sound & Feedback'); await page.waitForSelector('[data-screen=sound]'); await shot(page, 'sound'); await back(page);
   await click(page, 'Resume'); await page.waitForTimeout(300);
   // save & exit -> continue
@@ -141,13 +142,15 @@ await session(PAD, 'full-match', async (page, tag) => {
   await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Asha', avatar: { t: 'e', i: 0 } }, { id: 'raj1', name: 'Ravi', avatar: { t: 'e', i: 3 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.stats.raj1 = JSON.parse(JSON.stringify(a.data.stats.ann1)); a.data.setup = [{ kind: 'human', profileId: 'ann1' }, { kind: 'human', profileId: 'raj1' }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }]; });
   await page.evaluate(() => { window.__toasts = 0; new MutationObserver((ms) => ms.forEach((r) => r.addedNodes.forEach((n) => { if (n.classList && (n.classList.contains('toast') || n.classList.contains('hint'))) window.__toasts++; }))).observe(document.body, { childList: true, subtree: true }); });
   await click(page, 'New Match'); await click(page, 'Start game');
-  await page.waitForSelector('[data-modal=results]', { timeout: 180000 });
+  await page.waitForSelector('[data-modal=celebrate]', { timeout: 180000 });
+  check((await page.locator('[data-modal=celebrate] .crown-wrap').count()) === 1 && (await page.locator('[data-modal=celebrate] .cel-av').count()) === 1, `${tag}: win celebration with crown and winner avatar`);
+  await page.locator('[data-act=continue]').click(); await page.waitForSelector('[data-modal=results]');
   check((await page.evaluate(() => window.__toasts)) === 0, `${tag}: no centre notifications or hint text during a whole match`); await page.waitForTimeout(500); await shot(page, 'results');
   const st = await page.evaluate(() => { const d = __ludo.data; const ids = ['ann1', 'raj1', 'bot1', 'bot2']; return { m: d.match, h: d.history.length, played: ids.map((i) => d.stats[i].played), wins: ids.map((i) => d.stats[i].wins), ranks: ids.map((i) => d.stats[i].ranks.join('')), restricted: Object.values(d.dice).reduce((a, r) => a + r.restricted.reduce((x, y) => x + y, 0), 0), sixes: Object.values(d.dice).reduce((a, r) => a + r.faces[5], 0), rolls: Object.values(d.dice).reduce((a, r) => a + r.faces.reduce((x, y) => x + y, 0), 0) }; });
   check(st.m === null && st.h === 1 && st.played.every((n) => n === 1), `${tag}: one completed match recorded for all four players, humans and bots alike (${st.played})`);
   check(st.wins.reduce((a, b) => a + b, 0) === 1 && new Set(st.ranks).size === 4, `${tag}: exactly one winner and four distinct finishing places (${st.ranks})`);
   check(st.rolls > 200 && st.sixes > 20, `${tag}: ${st.rolls} rolls and ${st.sixes} sixes recorded for the fairness screen (restricted draws: ${st.restricted})`);
-  const podium = await page.locator('.pod').count(); check(podium === 4, `${tag}: results podium shows 4 places`);
+  const lbRows = await page.locator('table.lb tbody tr').count(), lbHead = await page.locator('table.lb thead').innerText(); check(lbRows === 4 && /kills/i.test(lbHead) && /killed/i.test(lbHead) && /k\/d/i.test(lbHead), `${tag}: match leaderboard lists 4 players with kills, killed and K/D`);
   await click(page, 'Home'); await page.waitForSelector('[data-screen=menu]');
   await click(page, 'Statistics'); await page.waitForSelector('[data-screen=stats]'); await shot(page, 'stats');
   const lb = await page.locator('.lbrow').allInnerTexts();
@@ -166,7 +169,7 @@ await session(PAD, 'full-match', async (page, tag) => {
 // ---------------------------------------------------------------- themes, appearance and glass
 await session(PAD, 'appearance', async (page, tag) => {
   await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Asha', avatar: { t: 'e', i: 0 } }); a.data.stats.ann1 = { played: 4, wins: 2, ranks: [2, 1, 1, 0], captures: 5, timesCaptured: 2, tokensHome: 9, recent: [2, 1, 3, 1] }; a.persist(); });
-  await click(page, 'Themes'); await page.waitForSelector('[data-screen=appearance]');
+  await sub(page, 'Themes'); await page.waitForSelector('[data-screen=appearance]');
   check((await page.locator('.themecard').count()) === 6, `${tag}: six themes`);
   const contrast = () => page.evaluate(() => { const cs = getComputedStyle(document.documentElement); const lum = (hex) => { const n = parseInt(hex.trim().slice(1), 16); const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(n >> 16) + .7152 * f((n >> 8) & 255) + .0722 * f(n & 255); }; const a = lum(cs.getPropertyValue('--text')), b = lum(cs.getPropertyValue('--bg-b')), c = lum(cs.getPropertyValue('--bg-a')); const r = (x, y) => (Math.max(x, y) + .05) / (Math.min(x, y) + .05); return Math.min(r(a, b), r(a, c)); });
   const results = [];
@@ -207,7 +210,7 @@ await session(PAD, 'sound', async (page, tag) => {
   await click(page, 'Settings'); await page.waitForSelector('[data-screen=settings]');
   const st = await page.locator('[data-screen=settings]').innerText();
   check(!/Bot speed|Reduce motion|Vibration/i.test(st), `${tag}: no bot-speed / reduce-motion / vibration options in Settings`);
-  await back(page); await click(page, 'Sound & Feedback'); await page.waitForSelector('[data-screen=sound]');
+  await back(page); await sub(page, 'Sound & Feedback'); await page.waitForSelector('[data-screen=sound]');
   const t0 = await page.locator('[data-screen=sound]').innerText();
   check(!/Vibration/i.test(t0) && /Game sound/.test(t0) && /Music/.test(t0), `${tag}: Sound & Feedback has Game sound and Music, no vibration`);
   check((await page.locator('details.evcard').count()) === 13, `${tag}: 13 sound slots (every action)`);
@@ -256,7 +259,7 @@ await session(PAD, 'sound', async (page, tag) => {
   await page.locator('details.evcard[data-event=kill]').locator('input[type=file]').count().then(() => {});
   check((await page.locator('details.evcard[data-event=kill]').innerText()).includes('Limit of 8'), `${tag}: limit of 8 sounds per event enforced`);
   // persists across a restart; delete restores the built-in sound
-  await page.reload(); await page.waitForSelector('[data-screen=menu]'); await click(page, 'Sound & Feedback'); await page.waitForSelector('[data-screen=sound]');
+  await page.reload(); await page.waitForSelector('[data-screen=menu]'); await sub(page, 'Sound & Feedback'); await page.waitForSelector('[data-screen=sound]');
   await page.locator('details.evcard[data-event=kill] summary').click();
   check((await page.locator('details.evcard[data-event=kill] [data-clip]').count()) === 8, `${tag}: custom sounds survive an app restart`);
   for (let n = await page.locator('details.evcard[data-event=kill] [data-clip]').count(); n > 0; n--) { await page.locator('details.evcard[data-event=kill] [data-clip]').first().getByRole('button', { name: /Delete/ }).click(); await page.waitForFunction((k) => document.querySelectorAll('details.evcard[data-event=kill] [data-clip]').length === k, n - 1, { timeout: 10000 }); }
@@ -279,7 +282,7 @@ await session(PAD, 'kill-animation', async (page, tag) => {
     const samples = []; const t0 = performance.now(); let seen = false;
     const tick = () => { const p = m.pos[slot]; samples.push([p.x, p.y, p.lift, p.moving]); if (p.moving) seen = true; if ((!seen && performance.now() - t0 < 4000) || p.moving) requestAnimationFrame(tick); else finish(); };
     const finish = () => {
-      const path = []; for (let s = from; s >= 0; s--) path.push(G.tokenPosition(seat, token, s)); const yard = G.tokenPosition(seat, token, -1);
+      const path = []; for (let s = from; s >= 0; s--) path.push(G.tokenPosition(seat, token, s)); const yard = G.yardSlot(seat, token);
       const nearest = (x, y) => { let best = 0, bd = 1e9; path.forEach((q, i) => { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = i; } }); return [best, bd]; };
       const idx = samples.filter((s) => s[3]).map((s) => nearest(s[0], s[1])).filter(([, d]) => d < 0.4).map(([i]) => i);       // on-path samples (the slide into the yard is checked separately)
       const last = samples[samples.length - 1];
@@ -290,7 +293,7 @@ await session(PAD, 'kill-animation', async (page, tag) => {
   }));
   check(res.monotonic && res.first <= 3 && res.last >= res.steps - 6 && res.visited >= 8, `${tag}: the killed token walks back along its own path (visited ${res.visited} of ${res.steps} squares, always moving backwards)`);
   check(res.endsInYard && res.notMoving, `${tag}: and finishes in its yard`);
-  check(res.dur < 2300 && res.dur > 700, `${tag}: the whole trip takes ${Math.round(res.dur)} ms (cap 1.4 s + kill pause)`);
+  check(res.dur < 3700 && res.dur > 900, `${tag}: the whole trip takes ${Math.round(res.dur)} ms (slower than before: cap 2.9 s + kill pause)`);
   check(res.maxLift > 3, `${tag}: it hops smoothly (lift ${res.maxLift.toFixed(1)})`);
   check(['kill', 'killedLand'].every((e) => res.trace.includes(e)) && res.trace.indexOf('kill') < res.trace.indexOf('killedLand'), `${tag}: kill sound first, then the landing sound (${res.trace})`);
   await shot(page, 'kill-done');
@@ -320,7 +323,7 @@ await session(PAD, 'round3', async (page, tag) => {
   check(pr2[0] === '99%' && pr2[1] === '100%', `${tag}: progress shows 99% with three coins home and the fourth one square short, 100% only with all four home (${pr2})`);
   void prog;
   // yard pulse: the current player's yard changes brightness over time
-  const pulse = await page.evaluate(async () => { const cv = document.querySelector('canvas.board'), ctx = cv.getContext('2d'), S = cv.width, vals = [], at = { 2: [0.035, 0.2], 3: [0.965, 0.2], 0: [0.965, 0.8], 1: [0.035, 0.8] }[__ludo.match.game.currentSeat]; for (let i = 0; i < 8; i++) { const d = ctx.getImageData(Math.round(S * at[0]), Math.round(S * at[1]), 1, 1).data; vals.push(d[0] + d[1] + d[2]); await new Promise((r) => setTimeout(r, 250)); } return { vals, range: Math.max(...vals) - Math.min(...vals) }; });
+  const pulse = await page.evaluate(async () => { const cv = document.querySelector('canvas.boardfx'), ctx = cv.getContext('2d'), S = cv.width, vals = [], at = { 2: [0.035, 0.2], 3: [0.965, 0.2], 0: [0.965, 0.8], 1: [0.035, 0.8] }[__ludo.match.game.currentSeat]; for (let i = 0; i < 8; i++) { const d = ctx.getImageData(Math.round(S * at[0]), Math.round(S * at[1]), 1, 1).data; vals.push(d[3]); await new Promise((r) => setTimeout(r, 250)); } return { vals, range: Math.max(...vals) - Math.min(...vals) }; });
   check(pulse.range > 20, `${tag}: the home corner of the player on turn pulses (brightness range ${pulse.range})`);
   // step animation is slower (about 190 ms a square) and leaves a trail
   const walk = await page.evaluate(async () => { const m = __ludo.match, seat = 0, token = 0, G = __ludo.geometry; const st = G.tokenPosition(seat, token, 4); m.pos[seat * 4 + token].x = st.x; m.pos[seat * 4 + token].y = st.y; const t0 = performance.now(); let maxTrail = 0; const iv = setInterval(() => { maxTrail = Math.max(maxTrail, m.trails.length); }, 16); await m.walk(seat, token, 4, 8); clearInterval(iv); return { ms: performance.now() - t0, maxTrail }; });
@@ -332,7 +335,7 @@ await session(PAD, 'round3', async (page, tag) => {
 // ---------------------------------------------------------------- backgrounds: menu pictures, rotation, live wallpapers, light/dark
 await session(PAD, 'backgrounds', async (page, tag) => {
   await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.setup[0].profileId = 'ann1'; });
-  await click(page, 'Themes'); await page.waitForSelector('[data-screen=appearance]');
+  await sub(page, 'Themes'); await page.waitForSelector('[data-screen=appearance]');
   check((await page.locator('.bgtile').count()) === 10 && (await page.locator('[data-live]').count()) === 8, `${tag}: 9 menu pictures + theme default, 7 live wallpapers + theme default`);
   const kind = () => page.evaluate(() => __ludo.bgDebug().kind);
   const themeKinds = []; for (let i = 0; i < 6; i++) { await page.locator(`[data-theme="${i}"]`).click(); themeKinds.push(await kind()); }
@@ -374,24 +377,25 @@ await session(PAD, 'board-pixels', async (page, tag) => {
   await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.setup[0].profileId = 'ann1'; a.nav.startMatch(); });
   await page.waitForSelector('canvas.board'); await page.waitForTimeout(500);
   const r = await page.evaluate(async () => {
-    const G = __ludo.geometry, m = __ludo.match, cv = document.querySelector('canvas.board'), ctx = cv.getContext('2d'), S = cv.width, c = S / 15, out = {};
+    const G = __ludo.geometry, m = __ludo.match, cv = document.querySelector('canvas.board'), ctx = cv.getContext('2d'), S = cv.width, c = __ludo.geometry.geom(S).c, pad = __ludo.geometry.geom(S).pad, out = {};
     const px = (x, y) => { const d = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data; return [d[0], d[1], d[2]]; };
     const isWhite = (p) => p[0] > 235 && p[1] > 235 && p[2] > 235;
     m.stop(); await new Promise((r) => setTimeout(r, 50)); m.alive = true; m.paused = false;
     // only four stars on the board: the start squares carry none
     out.noStarOnStart = [0, 13, 26, 39].every((i) => { const cc = G.ringCell(i), q = G.toScreen(S, cc.x, cc.y); const im2 = ctx.getImageData(Math.round(q.x - c * 0.3), Math.round(q.y - c * 0.3), Math.round(c * 0.6), Math.round(c * 0.6)).data; let lightPx = 0; for (let k = 0; k < im2.length; k += 4) if (im2[k] > 240 && im2[k + 1] > 240 && im2[k + 2] > 240) lightPx++; return lightPx < 20; });
     // yard of seat 1 (engine 2, top-left): band thickness 1.15 cells, white inside; empty spot shows a coloured disc
-    out.band = [isWhite(px(c * 1.0, c * 2.5)), isWhite(px(c * 1.3, c * 2.5))];                                    // colour band | white square
+    out.band = [isWhite(px(pad + c * 1.0, pad + c * 2.5)), isWhite(px(pad + c * 1.3, pad + c * 2.5))];                                    // colour band | white square
     const g = m.game; g.progress[8] = 0; m.syncPositions();                                                       // coin 0 of engine seat 2 leaves its yard
-    const sp = G.toScreen(S, ...Object.values(G.tokenPosition(2, 0, -1)));
+    const sp = G.toScreen(S, ...Object.values(G.yardSlot(2, 0)));
     await new Promise((r) => setTimeout(r, 400));
     out.emptySpot = px(sp.x, sp.y + c * 0.0); out.emptyWhite = isWhite(out.emptySpot);
-    const sp1 = G.toScreen(S, ...Object.values(G.tokenPosition(2, 1, -1))); out.coinSpot = px(sp1.x + c * 0.43, sp1.y);      // the edge of a yard coin lies inside its disc, not on white
+    const sp1 = G.toScreen(S, ...Object.values(G.yardSlot(2, 1))); out.coinSpot = px(sp1.x + c * 0.43, sp1.y);      // the edge of a yard coin lies inside its disc, not on white
     // arrows: bounding box of the arrow colour is centred in its own square and has a margin
     out.arrows = [0, 1, 2, 3].map((s) => { const q = G.rotate(0, 7, s), P = G.toScreen(S, q.x, q.y), x0 = Math.round(P.x - c / 2), y0 = Math.round(P.y - c / 2), W = Math.round(c), im = ctx.getImageData(x0, y0, W, W).data; let minx = 1e9, maxx = -1, miny = 1e9, maxy = -1; for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, r0 = im[i], g0 = im[i + 1], b0 = im[i + 2]; if (Math.max(r0, g0, b0) - Math.min(r0, g0, b0) > 70 && x > c * 0.08 && x < c * 0.92 && y > c * 0.08 && y < c * 0.92) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); } } return { cx: ((minx + maxx) / 2) / c, cy: ((miny + maxy) / 2) / c, w: (maxx - minx) / c, h: (maxy - miny) / c, margin: Math.min(minx, miny, W - maxx, W - maxy) / c }; });
     // a coin on a plain ring square keeps clear of the square's borders
     const cell = G.tokenPosition(2, 2, 3), P = G.toScreen(S, cell.x, cell.y); g.progress[10] = 3; m.syncPositions(); await new Promise((r) => setTimeout(r, 500));
-    const x0 = Math.round(P.x - c / 2), y0 = Math.round(P.y - c / 2), W = Math.round(c), im = ctx.getImageData(x0, y0, W, W).data; let minx = 1e9, maxx = -1, miny = 1e9, maxy = -1;
+    const comp = document.createElement('canvas'); comp.width = comp.height = S; const cc2 = comp.getContext('2d'); cc2.fillStyle = '#fff'; cc2.fillRect(0, 0, S, S); cc2.drawImage(cv, 0, 0); cc2.drawImage(document.querySelector('canvas.boardfx'), 0, 0);
+    const x0 = Math.round(P.x - c / 2), y0 = Math.round(P.y - c / 2), W = Math.round(c), im = cc2.getImageData(x0, y0, W, W).data; let minx = 1e9, maxx = -1, miny = 1e9, maxy = -1;
     for (let y = Math.round(c * 0.06); y < W - c * 0.06; y++) for (let x = Math.round(c * 0.06); x < W - c * 0.06; x++) { const i = (y * W + x) * 4; if (!(im[i] > 225 && im[i + 1] > 225 && im[i + 2] > 225)) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); } }
     out.coin = { w: (maxx - minx) / c, h: (maxy - miny) / c, margin: Math.min(minx, miny, W - maxx, W - maxy) / c };
     return out;
@@ -441,6 +445,56 @@ for (const [vp, label, scale] of [[PAD, 'tablet', 2.67], [{ width: 390, height: 
     }
   }, '', scale, 'dark');
 }
+
+// ---------------------------------------------------------------- round 5: equal cells, coin shapes, dice themes, setup extras
+await session(PAD, 'round5', async (page, tag) => {
+  // setup: typed name becomes a saved profile; coins & dice panel
+  await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Asha', avatar: { t: 'e', i: 0 }, style: { coin: 0, dice: 0 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.setup = [{ kind: 'human', profileId: 'ann1' }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }, { kind: 'bot', profileId: null }]; a.persist(); });
+  await click(page, 'New Match'); await page.waitForSelector('[data-screen=setup]');
+  check((await page.locator('[data-panel=style] [data-coin]').count()) === 5 && (await page.locator('[data-panel=style] [data-dice]').count()) === 6, `${tag}: setup offers 5 coin shapes and 6 dice themes`);
+  await page.locator('[data-panel=style] [data-coin="3"]').click(); await page.locator('[data-panel=style] [data-dice="4"]').click();
+  check(await page.evaluate(() => { const st = __ludo.data.profiles[0].style; return st.coin === 3 && st.dice === 4; }), `${tag}: coin and dice choice are saved on the player's profile`);
+  await shot(page, 'setup-style');
+  await page.locator('.seatcard[data-seat="2"] .seg button', { hasText: 'Human' }).click(); await page.locator('.seatcard[data-seat="2"] .occupant').click(); await page.waitForSelector('[data-modal=pick]');
+  await page.locator('[data-field=typed-name]').fill('Zed'); await page.locator('.typed button').click(); await page.waitForTimeout(150);
+  check(await page.evaluate(() => __ludo.data.profiles.some((p) => p.name === 'Zed') && !!__ludo.data.stats[__ludo.data.profiles.find((p) => p.name === 'Zed').id]), `${tag}: a name typed at setup is added to the profiles automatically`);
+  await click(page, 'Start game'); await page.waitForSelector('canvas.board'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => document.querySelector('.gp[data-seat="1"] .die').dataset.dt === '4' && document.querySelector('.gp[data-seat="2"] .die').dataset.dt === '0'), `${tag}: the chosen dice theme is used in the match`);
+  // dice: no pointer triangle, no ground shadow, no glow filter
+  const dice = await page.evaluate(() => { const d = document.querySelector('.gp.active .die'), b = getComputedStyle(d, '::before').content, a = getComputedStyle(d, '::after').content, f = getComputedStyle(d).filter; return { b, a, f }; });
+  check((dice.b === 'none' || dice.b === 'normal') && (dice.a === 'none' || dice.a === 'normal') && dice.f === 'none', `${tag}: active die has no yellow pointer, no shadow and no glow filter (${JSON.stringify(dice)})`);
+  // equal cells: every grid line sits exactly where pad + k * cell says
+  const cells = await page.evaluate(() => {
+    const cv = document.querySelector('canvas.board'), ctx = cv.getContext('2d'), S = cv.width, G = __ludo.geometry, { c, pad } = G.geom(S);
+    const q = G.toScreen(S, 0, 6), y = Math.round(q.y - c * 0.3), bad = [];
+    const dark = (x) => { const d = ctx.getImageData(Math.round(x), y, 1, 1).data; return d[0] < 120 && d[1] < 120 && d[2] < 130; };
+    const near = (x) => [-2, -1, 0, 1, 2].some((o) => dark(x + o));
+    for (const k of [1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14]) if (!near(pad + k * c)) bad.push(k);
+    return { bad, c, pad, S };
+  });
+  check(cells.bad.length === 0, `${tag}: all 15 columns are equal (grid lines at pad + k * cell; pad ${cells.pad.toFixed(1)}px, cell ${cells.c.toFixed(1)}px) ${cells.bad.join(',')}`);
+  // yard coins sit nearer their yard centre than the engine slot; coin shapes render
+  const geo = await page.evaluate(() => { const G = __ludo.geometry, b = G.tokenPosition(2, 0, -1), y = G.yardSlot(2, 0), c0 = G.rotate(2.5, 2.5, 2); return [Math.hypot(b.x - c0.x, b.y - c0.y), Math.hypot(y.x - c0.x, y.y - c0.y)]; });
+  check(geo[1] < geo[0] && geo[1] > geo[0] * 0.7, `${tag}: yard coins pulled slightly toward the yard centre (${geo[0].toFixed(2)} -> ${geo[1].toFixed(2)} cells)`);
+  // final home layouts
+  const home = await page.evaluate(async () => {
+    const G = __ludo.geometry, m = __ludo.match, S = 1000, out = {}, seat = 2, g = m.game;
+    const centre = G.rotate(6, 7, seat), mid = G.rotate(7, 7, seat);
+    const ax = [mid.x - centre.x, mid.y - centre.y], al = Math.hypot(...ax), u = [ax[0] / al, ax[1] / al];
+    const reflect = (p) => { const d = [p.x - centre.x, p.y - centre.y], along = d[0] * u[0] + d[1] * u[1], perp = [d[0] - along * u[0], d[1] - along * u[1]]; return { x: centre.x + along * u[0] - perp[0], y: centre.y + along * u[1] - perp[1] }; };
+    for (let n = 1; n <= 4; n++) {
+      const pts = Array.from({ length: n }, (_, i) => G.homeCell(seat, i, n));
+      out[n] = pts.every((p) => pts.some((q) => Math.hypot(q.x - reflect(p).x, q.y - reflect(p).y) < 1e-6));
+      if (n === 1) out.one = Math.hypot(pts[0].x - centre.x, pts[0].y - centre.y) < 1e-6;
+      if (n === 2) out.twoLine = Math.abs((pts[0].x - pts[1].x) * u[0] + (pts[0].y - pts[1].y) * u[1]) < 1e-6;
+    }
+    for (let t = 0; t < 4; t++) g.progress[8 + t] = 56; m.syncPositions(); await new Promise((r) => setTimeout(r, 900));
+    const c = G.geom(S).c; out.rendered = m.pos.slice(8, 12).every((p, i) => { const h = G.homeCell(seat, i, 4), a = G.toScreen(S, centre.x, centre.y), b = G.toScreen(S, h.x, h.y); return Math.abs(p.dx - (b.x - a.x) / c) < 0.03 && Math.abs(p.dy - (b.y - a.y) / c) < 0.03; });
+    return out;
+  });
+  check(home.one && home[1] && home[2] && home.twoLine && home[3] && home[4], `${tag}: home layouts are symmetric (1 centred, 2 side by side, 3 and 4 mirrored) ${JSON.stringify(home)}`);
+  check(home.rendered, `${tag}: four finished coins render exactly on the symmetric slots`);
+}, '?e2e=1');
 
 await browser.close(); server.close();
 console.log(failures ? `${failures} FAILED` : 'ALL E2E PASSED'); process.exit(failures ? 1 : 0);

@@ -111,6 +111,8 @@ export async function bufferFor(id) {
   try { const b = await c.decodeAudioData(data.slice(0)); bufferCache.set(id, b); return b; } catch { return null; }
 }
 export const forgetBuffer = (id) => bufferCache.delete(id);
+/** Decode every custom clip up front so the first play of each sound is instant. */
+export async function preloadClips() { for (const ev of EVENTS) for (const c of library.clips(typeof ev === 'string' ? ev : ev.id || ev[0])) await bufferFor(c.id); }
 
 export async function playClip(id) {
   const c = context(), b = await bufferFor(id); if (!c || !b) return false;

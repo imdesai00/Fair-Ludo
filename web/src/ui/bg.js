@@ -21,8 +21,9 @@ function paintStatic() { const { p, mode } = palette(); currentKind = staticKind
 export function enterScreen(game) {
   if (!artEl) return;
   const { s, p, mode } = palette();
-  if (!game) { if (s.bg.rotate && !inGame) rotation++; inGame = false; live.stop(); paintStatic(); return; }
+  if (!game) { if (s.bg.rotate && !inGame) rotation++; inGame = false; document.body.classList.remove('live-game'); live.stop(); paintStatic(); return; }
   inGame = true; paintStatic();
+  document.body.classList.toggle('live-game', s.bg.game === 'live');          // no backdrop blur over a moving wallpaper (it costs a lot of heat)
   if (s.bg.game === 'live') live.start(liveKind(), p, mode); else live.stop();
 }
 /** Theme, light/dark or background settings changed: repaint what is showing. */

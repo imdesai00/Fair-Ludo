@@ -136,19 +136,25 @@ export class LudoGame {
     return new Set(this.legalMoves.map((m) => m.from)).size;
   }
 
-  _victims(seat, landing) {
-    if (!isOnRing(landing)) return { count: 0, progress: 0 };
+  // Only the single most advanced opponent token on the square is killed.
+  _victimSlot(seat, landing) {
+    if (!isOnRing(landing)) return -1;
     const index = ringIndex(seat, landing);
-    if (this.rules.safeSquares && isSafeIndex(index)) return { count: 0, progress: 0 };
-    let count = 0, progress = 0;
+    if (this.rules.safeSquares && isSafeIndex(index)) return -1;
+    let best = -1, bestP = -1;
     for (let s = 0; s < SEATS; s++) {
       if (s === seat || !this.active[s]) continue;
       for (let t = 0; t < TOKENS; t++) {
-        const p = this.progress[tokenSlot(s, t)];
-        if (isOnRing(p) && ringIndex(s, p) === index) { count++; progress += p; }
+        const slot = tokenSlot(s, t);
+        const p = this.progress[slot];
+        if (isOnRing(p) && ringIndex(s, p) === index && p > bestP) { best = slot; bestP = p; }
       }
     }
-    return { count, progress };
+    return best;
+  }
+  _victims(seat, landing) {
+    const slot = this._victimSlot(seat, landing);
+    return slot < 0 ? { count: 0, progress: 0 } : { count: 1, progress: this.progress[slot] };
   }
 
   _executeMove(m, events) {
@@ -161,16 +167,13 @@ export class LudoGame {
     let captured = false;
     if (m.captureCount > 0) {
       const index = ringIndex(seat, m.to);
-      for (let s = 0; s < SEATS; s++) {
-        if (s === seat || !this.active[s]) continue;
-        for (let t = 0; t < TOKENS; t++) {
-          const slot = tokenSlot(s, t);
-          const p = this.progress[slot];
-          if (!isOnRing(p) || ringIndex(s, p) !== index) continue;
-          this.progress[slot] = IN_BASE;
-          events.push(E.captured(seat, m.token, s, t, p, index));
-          captured = true;
-        }
+      const slot = this._victimSlot(seat, m.to);
+      if (slot >= 0) {
+        const s = Math.floor(slot / TOKENS), t = slot % TOKENS;
+        const p = this.progress[slot];
+        this.progress[slot] = IN_BASE;
+        events.push(E.captured(seat, m.token, s, t, p, index));
+        captured = true;
       }
     }
 

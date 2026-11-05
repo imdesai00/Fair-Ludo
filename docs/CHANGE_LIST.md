@@ -52,3 +52,13 @@ Status key: [ ] to do, [-] decided not to do.
 
 ## H. Open questions
 - None right now. (Custom sound clips keep the per-clip limits of 8 per event, 5 s and 2 MB each; there is **no total storage cap**.)
+
+## Round 5 - Build 1 (v1.3.0): gameplay, board, animation, performance
+- Kill rule: landing on a pile kills ONLY the single most advanced opponent coin (mixed piles too). C# reference engine changed the same way; differential fixture regenerated; new unit tests (web/test/killone.test.js, RulesTests.cs).
+- RNG audit: dice path takes no board input; statistical test (web/test/rng-bias.test.js) simulates full games and compares kill-enabling rolls with chance: 881,019 rolls, 211,345 with a possible kill, hits 44,831 vs 44,777 expected (z = 0.29). No bias.
+- Setup: seats Seat 1, 2 / Seat 4 (bottom-left), Seat 3 (bottom-right); "Coins & dice" panel (5 coin shapes, 6 dice themes, live board preview, saved per profile); typed names become profiles.
+- Board: grid inset inside the outline so all squares are equal; yard coins pulled toward yard centre; rounded white yard squares; stronger yard pulse; symmetric final-home layouts; visible trail on white; slower release and kill return.
+- Dice: pointer triangle, shadow and glow filter removed; cube gets an inner core (no edge slivers).
+- Celebration (fireworks, confetti, crown, winner avatar) then a detailed match leaderboard; pause Dice Fairness = this match only; Themes and Sound moved under Settings.
+- Performance: static board layer painted once, coin sprite cache, 30 fps idle / 60 fps animating, no panel blur over live wallpaper, loading screen that preloads sounds, avatars, dice and board art; native splash colour.
+- NOT implemented by decision: forced six after 7-10 stuck turns (pure RNG). REMINDER: backup/restore was removed earlier; uninstall or clear data wipes everything.

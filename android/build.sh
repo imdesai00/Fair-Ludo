@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 OUT="${1:-build/LUDO.apk}"
 SDK_JAR="${ANDROID_JAR:-$HOME/.cache/ludo/android-all-34.jar}"
 BT=/usr/lib/android-sdk/build-tools/debian
-MIN_SDK=26; TARGET_SDK=34; VERSION_CODE=4; VERSION_NAME=1.2.1
+MIN_SDK=26; TARGET_SDK=34; VERSION_CODE=5; VERSION_NAME=1.3.0
 
 if [ ! -s "$SDK_JAR" ] || [ "$(stat -c%s "$SDK_JAR")" -lt 1000000 ]; then
   echo "downloading the Android 14 framework jar (once, ~130 MB)..."
@@ -27,7 +27,7 @@ javac --release 8 -Xlint:-options -cp "$SDK_JAR" -d build/classes src/com/offlin
 DX="$(command -v dx || echo $BT/dx)"; "$DX" --dex --min-sdk-version=26 --output=build/stage/classes.dex build/classes
 
 "$BT/aapt2" compile --dir res -o build/res.zip
-"$BT/aapt2" link -I "$SDK_JAR" --manifest AndroidManifest.xml -R build/res.zip -A build/stage/assets \
+"$BT/aapt2" link --auto-add-overlay -I "$SDK_JAR" --manifest AndroidManifest.xml -R build/res.zip -A build/stage/assets \
   --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK --version-code $VERSION_CODE --version-name $VERSION_NAME \
   --no-auto-version -o build/unsigned.apk
 (cd build/stage && zip -q -j ../unsigned.apk classes.dex)

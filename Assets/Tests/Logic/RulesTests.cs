@@ -205,12 +205,26 @@ namespace Ludo.Logic.Tests
         }
 
         [Test]
-        public void Capture_TakesEveryOpposingTokenOnTheSquare()
+        public void Capture_KillsOnlyTheMostAdvancedOpposingToken()
         {
-            var g = Setup(null, 4, 0, (0, 0, 7), (1, 0, 49), (1, 1, 49), (2, 0, 36)); // seat2: 26+36=62%52=10
+            // pile on ring 10: seat1 tokens at 49 (x2) and seat2 token at 36 (26+36=62%52=10)
+            var g = Setup(null, 4, 0, (0, 0, 7), (1, 0, 49), (1, 1, 49), (2, 0, 36));
             var ev = g.ApplyRoll(R(0, 3));
-            Assert.AreEqual(3, Count(ev, GameEventKind.TokenCaptured));
+            Assert.AreEqual(1, Count(ev, GameEventKind.TokenCaptured));
+            Assert.AreEqual(Board.InBase, g.GetProgress(1, 0)); // most advanced (first on a tie)
+            Assert.AreEqual(49, g.GetProgress(1, 1));
+            Assert.AreEqual(36, g.GetProgress(2, 0));
+        }
+
+        [Test]
+        public void Capture_MixedPile_KillsTheHighestProgressAcrossColours()
+        {
+            var g = Setup(null, 4, 0, (0, 0, 7), (1, 0, 40), (2, 0, 36)); // ring 3+... both land on ring 10
+            var ev = g.ApplyRoll(R(0, 3));
+            // seat1 progress p sits on (13+p)%52; 40 -> 1, so only seat2 (36 -> 10) is on the square
+            Assert.AreEqual(1, Count(ev, GameEventKind.TokenCaptured));
             Assert.AreEqual(Board.InBase, g.GetProgress(2, 0));
+            Assert.AreEqual(40, g.GetProgress(1, 0));
         }
 
         [Test]

@@ -69,16 +69,18 @@ export function stats(app, onBack) {
 }
 
 // ------------------------------------------------------------------ dice fairness
-export function fairness(app, onBack) {
+/** opts.match = array of player ids: show only the current match (no Lifetime tab, only those players). */
+export function fairness(app, onBack, opts = {}) {
   let tab = 'session', who = 'all';
+  const only = Array.isArray(opts.match) ? new Set(opts.match) : null;
   const render = () => {
-    const d = app.data, players = allPlayers(d), src = tab === 'session' ? app.dice.session : app.dice.lifetime;
-    const rec = who === 'all' ? sumRecords(Object.values(src)) : src[who] || newDiceRecord(), rep = fairnessReport(rec);
+    const d = app.data, players = allPlayers(d).filter((p) => !only || only.has(p.id)), src = tab === 'session' ? app.dice.session : app.dice.lifetime;
+    const rec = who === 'all' ? sumRecords(players.map((p) => src[p.id]).filter(Boolean)) : src[who] || newDiceRecord(), rep = fairnessReport(rec);
     const maxc = Math.max(1, ...rep.all), exp = rep.ordinary / 6;
     const v = { [Verdict.NotEnoughData]: ['Need more rolls', 'warn', 'Too few rolls to judge. Play a few turns.'], [Verdict.Consistent]: ['Consistent with a fair die', 'good', ''], [Verdict.Unusual]: ['Unusual (1 in 100)', 'warn', 'Uncommon, but honest dice do this about 1% of the time.'], [Verdict.VeryUnusual]: ['Very unusual', 'bad', 'Rare for a fair die, though possible by chance.'] }[rep.verdict];
     const rows = players.filter((p) => src[p.id] && sumRecords([src[p.id]]).faces.some(Boolean) || src[p.id] && src[p.id].restricted.some(Boolean));
-    app.show(screen(app, 'fairness', 'Dice Fairness', onBack,
-      seg([['This session', 'session'], ['Lifetime', 'lifetime']], tab, (t) => { tab = t; render(); }),
+    app.show(screen(app, 'fairness', only ? 'Dice Fairness · this match' : 'Dice Fairness', onBack,
+      only ? null : seg([['This session', 'session'], ['Lifetime', 'lifetime']], tab, (t) => { tab = t; render(); }),
       h('div', { class: 'chips scroll' }, h('button', { class: `chip-btn ${who === 'all' ? 'on' : ''}`, onclick: () => { who = 'all'; render(); } }, 'All players'), players.map((x) => h('button', { class: `chip-btn avchip ${who === x.id ? 'on' : ''}`, onclick: () => { who = x.id; render(); } }, avatarEl(x.avatar, 26), x.name))),
       h('div', { class: 'card surface' }, h('div', { class: 'row sp' }, h('b', { class: 'big' }, `${rep.total.toLocaleString()} ${rep.total === 1 ? 'roll' : 'rolls'}`), h('span', { class: `pill ${v[1]}` }, v[0])),
         v[2] && h('small', {}, v[2]),

@@ -3,12 +3,17 @@ import { load, save, defaultSave } from './core/store.js';
 import { resetStats } from './core/stats.js';
 import { applyTheme } from './ui/theme.js';
 import { tokenPosition, rotate, ringCell } from './core/board.js';
-import { toScreen } from './ui/render.js';
+import { toScreen, yardSlot, geom, homeCell } from './ui/render.js';
 import { initBackground, enterScreen, refresh as refreshBackground, debug as bgDebug } from './ui/bg.js';
 import { configure, lifecycle, audio, debug as audioDebug } from './ui/audio.js';
 import { analyse as analyseMusic } from './ui/music.js';
 import { library } from './ui/soundlib.js';
 import { h } from './ui/dom.js';
+import { avatarEl } from './ui/avatars.js';
+import { preloadClips } from './ui/audio.js';
+import { warmBoard, setPaletteSource } from './ui/render.js';
+import { boardPalette } from './ui/theme.js';
+setPaletteSource(boardPalette);
 import * as S from './ui/screens.js';
 import * as ST from './ui/stats.js';
 import * as G from './ui/game.js';
@@ -39,7 +44,7 @@ app.erase = () => { app.stopMatch(); library.clear(); app.data = defaultSave(); 
 
 Object.assign(app.nav, {
   home: () => S.home(app), setup: () => S.setup(app), profiles: (back) => S.profiles(app, back), profileEdit: (p, done, bot) => S.profileEdit(app, p, done, bot),
-  stats: (back) => ST.stats(app, back), fairness: (back) => ST.fairness(app, back), appearance: (back) => S.appearance(app, back), soundFeedback: (back) => S.soundFeedback(app, back),
+  stats: (back) => ST.stats(app, back), fairness: (back, opts) => ST.fairness(app, back, opts), appearance: (back) => S.appearance(app, back), soundFeedback: (back) => S.soundFeedback(app, back),
   settings: (back) => S.settings(app, back), history: () => S.history(app), startMatch: () => G.startMatch(app), resume: () => G.resume(app),
 });
 
@@ -60,11 +65,26 @@ globalThis.__ludoBack = () => {
   const back = screen.querySelector('.head .iconbtn'); if (back) back.click(); else app.nav.home();
   return true;
 };
-if (app.e2e) { audio.trace = []; app.audioDebug = { ...audioDebug, trace: audio.trace, analyseMusic }; app.geometry = { tokenPosition, rotate, toScreen, ringCell };  app.bgDebug = bgDebug; }
+if (app.e2e) { audio.trace = []; app.audioDebug = { ...audioDebug, trace: audio.trace, analyseMusic }; app.geometry = { tokenPosition, rotate, toScreen, ringCell, yardSlot, geom, homeCell };  app.bgDebug = bgDebug; }
 globalThis.__ludo = app;       // read-only handle used by the automated UI tests
 const flush = () => { if (app.match && !app.match.over) app.persistMatch(app.match); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); lifecycle(document.hidden); });
 addEventListener('pagehide', flush);
-library.load();
-app.nav.home();
+// ---------------------------------------------------------------- boot: a real preload behind the splash screen
+const splash = document.getElementById('splash'), bar = document.getElementById('splashbar'), msg = document.getElementById('splashmsg');
+const step = (label, frac) => { if (msg) msg.textContent = label; if (bar) bar.style.width = `${Math.round(frac * 100)}%`; return new Promise((r) => requestAnimationFrame(() => r())); };
+async function boot() {
+  const t0 = performance.now(), fast = !!app.e2e;
+  await step('Loading your sounds', 0.15); try { await library.load(); await preloadClips(); } catch { /* optional */ }
+  await step('Drawing the avatars', 0.4); const tray = h('div', { style: 'position:fixed;left:-9999px;top:0' }); document.body.append(tray);
+  for (let i = 0; i < 15; i++) tray.append(avatarEl({ t: 'e', i }, 64));
+  await step('Warming up the dice', 0.6); tray.append(h('div', { class: 'dpv', style: '--d:60px' }, G.makeCube()));
+  await step('Painting the board', 0.8); warmBoard(app.data);
+  await step('Almost there', 0.95); try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch { /* fine */ }
+  app.nav.home(); await step('Ready', 1);
+  tray.remove();
+  if (!fast) { const wait = 900 - (performance.now() - t0); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
+  if (splash) { splash.classList.add('out'); setTimeout(() => splash.remove(), fast ? 0 : 500); }
+}
+boot();
 void h;
