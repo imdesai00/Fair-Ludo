@@ -175,17 +175,19 @@ await session(PAD, 'appearance', async (page, tag) => {
     for (let i = 0; i < 6; i++) { await page.locator(`[data-theme="${i}"]`).click(); await page.waitForTimeout(80); results.push([i, mode, await contrast()]); if (mode === 'Dark' || i === 0) await shot(page, `theme-${i}-${mode.toLowerCase()}`); }
   }
   check(results.every(([, , r]) => r >= 4.5), `${tag}: text contrast >= 4.5:1 on all 12 theme/appearance backgrounds (min ${Math.min(...results.map((x) => x[2])).toFixed(1)})`);
-  await page.getByRole('button', { name: 'Liquid' }).click(); await page.waitForTimeout(100); await shot(page, 'glass-liquid');
-  check(await page.evaluate(() => document.documentElement.classList.contains('glass-liquid')) && (await page.getByLabel('Liquid refraction').count()) === 0 && (await page.getByLabel('Blur intensity').count()) === 1 && (await page.getByLabel('Transparency').count()) === 1, `${tag}: liquid mode shows blur and transparency controls (the refraction option is gone)`);
-  await page.getByLabel('Blur intensity').fill('32'); await page.getByLabel('Transparency').fill('30');
+  await page.getByRole('button', { name: 'No glass' }).click(); check((await page.getByRole('button', { name: 'Frosted' }).count()) === 0 && (await page.getByLabel('Blur intensity').count()) === 0, `${tag}: Frosted/Liquid and the blur slider only appear once "Glass" is chosen`);
+  await page.getByRole('button', { name: 'Glass', exact: true }).click(); await page.getByRole('button', { name: 'Liquid' }).click(); await page.waitForTimeout(100); await shot(page, 'glass-liquid');
+  check(await page.evaluate(() => document.documentElement.classList.contains('glass-liquid')) && (await page.getByLabel('Liquid refraction').count()) === 0 && (await page.getByLabel('Blur intensity').count()) === 1 && (await page.getByLabel('Transparency').count()) === 0 && (await page.getByText('Progressive blur').count()) === 0, `${tag}: glass has just one control, Blur intensity (no transparency, refraction or progressive switches)`);
+  await page.getByLabel('Blur intensity').fill('32');
   const g = await page.evaluate(() => ({ blur: getComputedStyle(document.documentElement).getPropertyValue('--g-blur'), saved: __ludo.data.settings.glass }));
-  check(g.blur === '32px' && g.saved.blur === 32 && g.saved.transparency === 30, `${tag}: glass sliders apply live and are saved (${g.blur})`);
+  check(g.blur === '32px' && g.saved.blur === 32, `${tag}: the blur slider applies live and is saved (${g.blur})`);
+  check((await page.getByLabel('Blur intensity').getAttribute('min')) === '4', `${tag}: blur never goes below 4px (so glass never looks like a glitch)`);
   const bf = await page.evaluate(() => getComputedStyle(document.querySelector('.card.surface')).backdropFilter);
   check(/blur\(32px\)/.test(bf), `${tag}: surfaces really get the backdrop blur (${bf})`);
   await page.getByRole('button', { name: 'No glass' }).click(); await page.waitForTimeout(80);
   const bf2 = await page.evaluate(() => getComputedStyle(document.querySelector('.card.surface')).backdropFilter);
   check(bf2 === 'none', `${tag}: "No glass" removes the blur`);
-  await page.getByRole('button', { name: 'Frosted' }).click(); await page.locator('.body').evaluate((b) => { b.style.maxHeight = '300px'; b.scrollTop = 50; }); await page.waitForTimeout(150);
+  await page.getByRole('button', { name: 'Glass', exact: true }).click(); await page.getByRole('button', { name: 'Frosted' }).click(); await page.locator('.body').evaluate((b) => { b.style.maxHeight = '300px'; b.scrollTop = 50; }); await page.waitForTimeout(150);
   check(await page.evaluate(() => getComputedStyle(document.querySelector('.pblur')).display) === 'block', `${tag}: progressive blur appears once content scrolls under the header`);
   await page.evaluate(() => __ludo.nav.stats(__ludo.nav.home)); await page.waitForSelector('[data-screen=stats]'); await shot(page, 'stats-liquid-dark');
 }, '', 2.67, 'dark');
@@ -230,7 +232,9 @@ await session(PAD, 'sound', async (page, tag) => {
   // built-in variants: four styles per event, chosen in the app
   const killCard = page.locator('details.evcard[data-event=kill]'); await killCard.locator('summary').click();
   check((await killCard.locator('[data-variant]').count()) === 4, `${tag}: four built-in sound styles for each event`);
-  await killCard.locator('[data-variant="3"]').click();
+  await page.locator('.body').evaluate((b) => { b.scrollTop = 420; }); const before = await page.locator('.body').evaluate((b) => b.scrollTop);
+  await killCard.locator('[data-variant="3"]').click(); const after = await page.locator('.body').evaluate((b) => b.scrollTop);
+  check(before > 200 && Math.abs(after - before) < 24, `${tag}: choosing a sound style keeps the page where it was (${before} -> ${after})`);
   await page.evaluate(() => { __ludo.audioDebug.trace.length = 0; }); await killCard.getByRole('button', { name: 'Play', exact: true }).click();
   const tr1 = (await page.evaluate(() => __ludo.audioDebug.trace.slice())).filter((t) => t.event === 'kill');
   check(tr1.length === 1 && tr1[0].kind === 'builtin' && tr1[0].variant === 3 && (await page.evaluate(() => __ludo.data.settings.variants.kill)) === 3, `${tag}: the chosen built-in style plays for Kill and is remembered`);
@@ -300,9 +304,11 @@ await session(PAD, 'round3', async (page, tag) => {
   const pz = await page.evaluate(() => { const z = document.querySelector('.pausezone').getBoundingClientRect(), b = document.querySelector('canvas.board').getBoundingClientRect(); return { dx: Math.abs(z.x + z.width / 2 - (b.x + b.width / 2)), dy: Math.abs(z.y + z.height / 2 - (b.y + b.height / 2)), frac: z.width / b.width, bg: getComputedStyle(document.querySelector('.pausezone')).backgroundColor, border: getComputedStyle(document.querySelector('.pausezone')).borderTopWidth }; });
   check(pz.dx < 3 && pz.dy < 3 && pz.frac < 0.25 && pz.frac > 0.08 && pz.bg === 'rgba(0, 0, 0, 0)' && pz.border === '0px', `${tag}: an invisible pause tap-area sits on the centre of the board (${(pz.frac * 100).toFixed(0)}% of its width)`);
   await page.locator('.pausezone').click(); await page.waitForSelector('[data-modal=pause]'); await click(page, 'Resume'); await page.waitForTimeout(150);
-  // panel layout: die on the outer edge; name centred above a short progress bar; avatar next to the bar
-  const pl = await page.evaluate(() => [1, 2, 3, 4].map((no) => { const p = document.querySelector(`.gp[data-seat="${no}"]`), r = (e) => e.getBoundingClientRect(), P = r(p), d = r(p.querySelector('.die')), av = r(p.querySelector('.avatar')), nm = r(p.querySelector('.gname')), bar = r(p.querySelector('.pbar')); return { no, left: no === 1 || no === 4, dieOuter: no === 1 || no === 4 ? d.left < av.left : d.left > av.left, nameCentre: Math.abs(nm.x + nm.width / 2 - (bar.x + bar.width / 2)), nameAbove: nm.bottom <= bar.top + 1, barFrac: bar.width / P.width, gap: no === 1 || no === 4 ? Math.min(nm.left, bar.left) - d.right : d.left - Math.max(nm.right, bar.right), avatarNextToBar: no === 1 || no === 4 ? av.left - bar.right : bar.left - av.right }; }));
-  check(pl.every((q) => q.dieOuter && q.nameCentre < 3 && q.nameAbove && q.barFrac < 0.4 && q.gap >= 12 && q.avatarNextToBar >= 0 && q.avatarNextToBar < 26), `${tag}: panels: die on the outer edge, name centred above a short bar, avatar beside the bar, clear gap to the die ${JSON.stringify(pl.map((q) => [Math.round(q.gap), Math.round(q.barFrac * 100)]))}`);
+  // panel layout: die on the outer edge; name centred above a bar; avatar beside the bar; the box hugs its content; equal spacing around the die
+  const pl = await page.evaluate(() => [1, 2, 3, 4].map((no) => { const p = document.querySelector(`.gp[data-seat="${no}"]`), r = (e) => e.getBoundingClientRect(), P = r(p), d = r(p.querySelector('.die')), av = r(p.querySelector('.avatar')), nm = r(p.querySelector('.gname')), bar = r(p.querySelector('.pbar')), flag = r(p.querySelector('.flag')), left = no === 1 || no === 4; const outer = left ? d.left - P.left : P.right - d.right; return { no, dieOuter: left ? d.left < av.left : d.left > av.left, nameCentre: Math.abs(nm.x + nm.width / 2 - (bar.x + bar.width / 2)), nameAbove: nm.bottom <= bar.top + 1, dieToBar: left ? bar.left - d.right : d.left - bar.right, avToBar: left ? av.left - bar.right : bar.left - av.right, panelFrac: P.width / document.querySelector('canvas.board').getBoundingClientRect().width, gaps: [d.top - P.top, P.bottom - d.bottom, outer], flagInside: flag.left >= bar.left && flag.right <= bar.right && flag.top >= bar.top && flag.bottom <= bar.bottom }; }));
+  check(pl.every((q) => q.dieOuter && q.nameCentre < 3 && q.nameAbove && q.dieToBar >= 8 && q.dieToBar <= 22 && q.avToBar >= 8 && q.avToBar <= 22 && q.panelFrac < 0.5), `${tag}: panels hug their content: die on the outer edge, bar + name next to it, avatar beside them ${JSON.stringify(pl.map((q) => [Math.round(q.dieToBar), Math.round(q.avToBar), Math.round(q.panelFrac * 100)]))}`);
+  check(pl.every((q) => Math.max(...q.gaps) - Math.min(...q.gaps) <= 3.5 && q.gaps[0] >= 10), `${tag}: equal space above, below and beside the die inside every panel ${JSON.stringify(pl.map((q) => q.gaps.map(Math.round)))}`);
+  check(pl.every((q) => q.flagInside), `${tag}: the flag sits inside the progress bar without overlapping its edge`);
   // dice: viewed straight on after the roll, and inside the panel
   await page.locator('.die.ready').click({ force: true }); await page.waitForFunction(() => document.querySelector('.die[data-last]'), null, { timeout: 8000 }); await page.waitForTimeout(500);
   const dice = await page.evaluate(() => { const d = document.querySelector('.die[data-last]'), p = d.closest('.gp'), r = d.getBoundingClientRect(), P = p.getBoundingClientRect(), sc = getComputedStyle(d.querySelector('.scene')).transform; return { inside: r.left >= P.left + 2 && r.right <= P.right - 2 && r.top >= P.top + 2 && r.bottom <= P.bottom - 2, tilt: sc, w: r.width, panelH: P.height }; });
@@ -362,6 +368,41 @@ await session(PAD, 'backgrounds', async (page, tag) => {
   check(!(await page.evaluate(() => __ludo.bgDebug().live)), `${tag}: leaving the match stops the live wallpaper`);
   await shot(page, 'backgrounds-themes');
 }, '?e2e=1');
+
+// ---------------------------------------------------------------- board drawing details, measured from the real canvas pixels
+await session(PAD, 'board-pixels', async (page, tag) => {
+  await page.evaluate(() => { const a = __ludo; a.data.profiles.push({ id: 'ann1', name: 'Manthan', avatar: { t: 'e', i: 0 } }); a.data.stats.ann1 = { played: 0, wins: 0, ranks: [0, 0, 0, 0], captures: 0, timesCaptured: 0, tokensHome: 0, recent: [] }; a.data.setup[0].profileId = 'ann1'; a.nav.startMatch(); });
+  await page.waitForSelector('canvas.board'); await page.waitForTimeout(500);
+  const r = await page.evaluate(async () => {
+    const G = __ludo.geometry, m = __ludo.match, cv = document.querySelector('canvas.board'), ctx = cv.getContext('2d'), S = cv.width, c = S / 15, out = {};
+    const px = (x, y) => { const d = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data; return [d[0], d[1], d[2]]; };
+    const isWhite = (p) => p[0] > 235 && p[1] > 235 && p[2] > 235;
+    m.stop(); await new Promise((r) => setTimeout(r, 50)); m.alive = true; m.paused = false;
+    // only four stars on the board: the start squares carry none
+    out.noStarOnStart = [0, 13, 26, 39].every((i) => { const cc = G.ringCell(i), q = G.toScreen(S, cc.x, cc.y); const im2 = ctx.getImageData(Math.round(q.x - c * 0.3), Math.round(q.y - c * 0.3), Math.round(c * 0.6), Math.round(c * 0.6)).data; let lightPx = 0; for (let k = 0; k < im2.length; k += 4) if (im2[k] > 240 && im2[k + 1] > 240 && im2[k + 2] > 240) lightPx++; return lightPx < 20; });
+    // yard of seat 1 (engine 2, top-left): band thickness 1.15 cells, white inside; empty spot shows a coloured disc
+    out.band = [isWhite(px(c * 1.0, c * 2.5)), isWhite(px(c * 1.3, c * 2.5))];                                    // colour band | white square
+    const g = m.game; g.progress[8] = 0; m.syncPositions();                                                       // coin 0 of engine seat 2 leaves its yard
+    const sp = G.toScreen(S, ...Object.values(G.tokenPosition(2, 0, -1)));
+    await new Promise((r) => setTimeout(r, 400));
+    out.emptySpot = px(sp.x, sp.y + c * 0.0); out.emptyWhite = isWhite(out.emptySpot);
+    const sp1 = G.toScreen(S, ...Object.values(G.tokenPosition(2, 1, -1))); out.coinSpot = px(sp1.x + c * 0.43, sp1.y);      // the edge of a yard coin lies inside its disc, not on white
+    // arrows: bounding box of the arrow colour is centred in its own square and has a margin
+    out.arrows = [0, 1, 2, 3].map((s) => { const q = G.rotate(0, 7, s), P = G.toScreen(S, q.x, q.y), x0 = Math.round(P.x - c / 2), y0 = Math.round(P.y - c / 2), W = Math.round(c), im = ctx.getImageData(x0, y0, W, W).data; let minx = 1e9, maxx = -1, miny = 1e9, maxy = -1; for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, r0 = im[i], g0 = im[i + 1], b0 = im[i + 2]; if (Math.max(r0, g0, b0) - Math.min(r0, g0, b0) > 70 && x > c * 0.08 && x < c * 0.92 && y > c * 0.08 && y < c * 0.92) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); } } return { cx: ((minx + maxx) / 2) / c, cy: ((miny + maxy) / 2) / c, w: (maxx - minx) / c, h: (maxy - miny) / c, margin: Math.min(minx, miny, W - maxx, W - maxy) / c }; });
+    // a coin on a plain ring square keeps clear of the square's borders
+    const cell = G.tokenPosition(2, 2, 3), P = G.toScreen(S, cell.x, cell.y); g.progress[10] = 3; m.syncPositions(); await new Promise((r) => setTimeout(r, 500));
+    const x0 = Math.round(P.x - c / 2), y0 = Math.round(P.y - c / 2), W = Math.round(c), im = ctx.getImageData(x0, y0, W, W).data; let minx = 1e9, maxx = -1, miny = 1e9, maxy = -1;
+    for (let y = Math.round(c * 0.06); y < W - c * 0.06; y++) for (let x = Math.round(c * 0.06); x < W - c * 0.06; x++) { const i = (y * W + x) * 4; if (!(im[i] > 225 && im[i + 1] > 225 && im[i + 2] > 225)) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); } }
+    out.coin = { w: (maxx - minx) / c, h: (maxy - miny) / c, margin: Math.min(minx, miny, W - maxx, W - maxy) / c };
+    return out;
+  });
+  check(!r.band[0] && r.band[1], `${tag}: the yard's coloured band is about 1.15 cells thick, white inside`);
+  check(!r.emptyWhite && r.coinSpot && !(r.coinSpot[0] > 235 && r.coinSpot[1] > 235 && r.coinSpot[2] > 235), `${tag}: a coin spot left empty stays visible as a coloured disc`);
+  check(r.arrows.every((a) => Math.abs(a.cx - 0.5) < 0.04 && Math.abs(a.cy - 0.5) < 0.04 && a.margin >= 0.1 && a.w < 0.8 && a.h < 0.8), `${tag}: every arrow is centred in its own square with a margin ${JSON.stringify(r.arrows.map((a) => [a.cx.toFixed(2), a.cy.toFixed(2), a.margin.toFixed(2)]))}`);
+  check(r.coin.margin >= 0.06 && r.coin.w < 0.85 && r.coin.w > 0.6, `${tag}: a coin on a square keeps clear of the borders (margin ${r.coin.margin.toFixed(2)} cell, ${r.coin.w.toFixed(2)} wide)`);
+  check(r.noStarOnStart, `${tag}: start squares show no star`);
+  await shot(page, 'board-pixels');
+}, '?e2e=real');
 
 // ---------------------------------------------------------------- layout sweep: every screen, plain and inside the pause dialog, tablet + phone
 const SEED = () => {

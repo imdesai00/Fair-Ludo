@@ -1,9 +1,12 @@
 // Canvas board renderer. Flat classic Ludo look (white cells, strong colours, outlined safe stars, coloured lanes, arrows at the
 // lane mouths) with star-emblem coin tokens. Drawn at the device's full pixel density so it is crisp on a 344 PPI tablet.
-import { rotate, ringCell, columnCell, baseCenter, startIndex, STAR_OFFSET, TRACK, SEATS } from '../core/board.js';
+import { rotate, ringCell, columnCell, baseCenter, baseSlot, startIndex, STAR_OFFSET, TRACK, SEATS, TOKENS } from '../core/board.js';
+import { mix } from './art.js';
 
 const N = 15;
-export const BOARD_RADIUS = 20;      // css px, equals the canvas border-radius
+export const BOARD_RADIUS = 20;
+export const YARD_WHITE = 3.7;     // width of the white square inside a yard, in cells (the coloured band around it is 1.15 cells thick)
+export const YARD_DISC = 0.5;      // radius of a coin spot, in cells      // css px, equals the canvas border-radius
 // The board is mirrored left-right on screen so travel is CLOCKWISE (the engine's geometry is unchanged).
 const px = (cell, x) => (N - 1 - x + 0.5) * cell;
 const py = (cell, y) => (N - 1 - y + 0.5) * cell;
@@ -37,8 +40,13 @@ export function paintStatic(size, pal, dpr, activeSeats) {
     const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
     ctx.fillStyle = col(s); ctx.fillRect(x0, y0, c * 6, c * 6);
     const bc = toScreen(size, baseCenter(s).x, baseCenter(s).y);
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(bc.x - c * 2, bc.y - c * 2, c * 4, c * 4);
-    ctx.lineWidth = c * 0.05; ctx.strokeStyle = pal.line; ctx.strokeRect(bc.x - c * 2, bc.y - c * 2, c * 4, c * 4);
+    const half = c * YARD_WHITE / 2;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(bc.x - half, bc.y - half, half * 2, half * 2);
+    ctx.lineWidth = c * 0.05; ctx.strokeStyle = pal.line; ctx.strokeRect(bc.x - half, bc.y - half, half * 2, half * 2);
+    for (let t = 0; t < TOKENS; t++) {                        // the four coin spots stay visible as coloured discs when a coin has left
+      const sp = baseSlot(s, t), q = toScreen(size, sp.x, sp.y);
+      ctx.beginPath(); ctx.arc(q.x, q.y, c * YARD_DISC, 0, 7); ctx.fillStyle = col(s); ctx.fill();
+    }
   }
 
   const cell = (x, y, fill) => { const q = toScreen(size, x, y); ctx.fillStyle = fill; ctx.fillRect(q.x - c / 2, q.y - c / 2, c, c); ctx.lineWidth = c * 0.035; ctx.strokeStyle = pal.line; ctx.strokeRect(q.x - c / 2, q.y - c / 2, c, c); };
@@ -53,7 +61,7 @@ export function paintStatic(size, pal, dpr, activeSeats) {
   }
   for (let s = 0; s < SEATS; s++) {                          // arrow at the mouth of each home lane
     const a = rotate(0, 7, s), b = rotate(1, 7, s), qa = toScreen(size, a.x, a.y), qb = toScreen(size, b.x, b.y);
-    arrow(ctx, qa.x - (qb.x - qa.x) * 0.06, qa.y - (qb.y - qa.y) * 0.06, qb.x - qa.x, qb.y - qa.y, c * 0.31, col(s));      // fully inside its own square
+    { const dx = qb.x - qa.x, dy = qb.y - qa.y, l = Math.hypot(dx, dy), sz = c * 0.3; arrow(ctx, qa.x - (dx / l) * sz * 0.05, qa.y - (dy / l) * sz * 0.05, dx, dy, sz, col(s)); }      // bounding box centred in its own square
   }
   for (let s = 0; s < SEATS; s++) {                          // centre: four triangles meeting at the middle
     const A = toScreen(size, ...Object.values(rotate(5.5, 5.5, s))), B = toScreen(size, ...Object.values(rotate(5.5, 8.5, s))), C = toScreen(size, 7, 7);
@@ -66,23 +74,28 @@ export function paintStatic(size, pal, dpr, activeSeats) {
   return cv;
 }
 
-/** A coin: dark rim for thickness, coloured face, inner ring, star emblem. `glow` (0..1) adds a soft pulsing glow for movable coins. */
+/** A glossy button-style coin: bevelled rim, light dish, star. No ground shadow. `glow` (0..1) adds a soft pulsing glow for movable coins. */
 export function drawToken(ctx, x, y, r, color, dark, ink, lift = 0, scale = 1, glow = 0) {
-  const R = r * scale, th = R * 0.22, cy = y - lift;
-  ctx.beginPath(); ctx.ellipse(x, y + R * 0.62, R * 0.95, R * 0.36, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fill();
+  const R = r * scale, cy = y - lift;
   if (glow > 0) {
-    const g0 = ctx.createRadialGradient(x, cy, R * 0.4, x, cy, R * 2.1);
-    g0.addColorStop(0, `rgba(255,236,150,${0.85 * glow})`); g0.addColorStop(0.45, `rgba(255,214,90,${0.38 * glow})`); g0.addColorStop(1, 'rgba(255,214,90,0)');
-    ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(x, cy, R * 2.1, 0, 7); ctx.fill();
+    const g0 = ctx.createRadialGradient(x, cy, R * 0.5, x, cy, R * 2.2);
+    g0.addColorStop(0, `rgba(255,236,150,${0.8 * glow})`); g0.addColorStop(0.45, `rgba(255,214,90,${0.34 * glow})`); g0.addColorStop(1, 'rgba(255,214,90,0)');
+    ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(x, cy, R * 2.2, 0, 7); ctx.fill();
   }
-  ctx.save();
-  if (glow > 0) { ctx.shadowColor = `rgba(255,226,120,${glow})`; ctx.shadowBlur = R * 0.9 * glow; }
-  ctx.beginPath(); ctx.arc(x, cy + th, R, 0, 7); ctx.fillStyle = dark; ctx.fill();                                    // thickness
-  ctx.restore();
-  ctx.beginPath(); ctx.arc(x, cy, R, 0, 7);
-  const g = ctx.createRadialGradient(x - R * 0.35, cy - R * 0.4, R * 0.1, x, cy, R * 1.05);
-  g.addColorStop(0, '#ffffffd0'); g.addColorStop(0.22, color); g.addColorStop(1, dark);
-  ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = Math.max(1, R * 0.1); ctx.strokeStyle = ink; ctx.stroke();
-  ctx.beginPath(); ctx.arc(x, cy, R * 0.72, 0, 7); ctx.lineWidth = Math.max(1, R * 0.09); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.stroke();
-  starPath(ctx, x, cy + R * 0.04, R * 0.46, 0.45); ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill(); ctx.lineWidth = Math.max(1, R * 0.06); ctx.strokeStyle = dark; ctx.stroke();
+  const light = mix(color, '#ffffff', 0.55), pale = mix(color, '#ffffff', 0.86);
+  // outer bevelled rim
+  const rim = ctx.createLinearGradient(x - R, cy - R, x + R, cy + R); rim.addColorStop(0, light); rim.addColorStop(0.5, color); rim.addColorStop(1, dark);
+  ctx.beginPath(); ctx.arc(x, cy, R, 0, 7); ctx.fillStyle = rim; ctx.fill();
+  ctx.lineWidth = Math.max(1, R * 0.07); ctx.strokeStyle = ink; ctx.stroke();
+  // lower inner bevel (reverse light) gives the pressed-in look
+  const bev = ctx.createLinearGradient(x - R, cy - R, x + R, cy + R); bev.addColorStop(0, dark); bev.addColorStop(1, light);
+  ctx.beginPath(); ctx.arc(x, cy, R * 0.8, 0, 7); ctx.fillStyle = bev; ctx.fill();
+  // light dish
+  const dish = ctx.createRadialGradient(x - R * 0.2, cy - R * 0.25, R * 0.05, x, cy, R * 0.68); dish.addColorStop(0, '#ffffff'); dish.addColorStop(1, pale);
+  ctx.beginPath(); ctx.arc(x, cy, R * 0.66, 0, 7); ctx.fillStyle = dish; ctx.fill();
+  // star in the coin colour
+  starPath(ctx, x, cy + R * 0.03, R * 0.46, 0.46); ctx.fillStyle = mix(color, dark, 0.15); ctx.fill();
+  starPath(ctx, x - R * 0.02, cy - R * 0.01, R * 0.3, 0.46); ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fill();
+  // gloss on the rim
+  ctx.beginPath(); ctx.arc(x, cy, R * 0.9, Math.PI * 1.08, Math.PI * 1.62); ctx.lineWidth = R * 0.09; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.65)'; ctx.stroke();
 }

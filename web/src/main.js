@@ -2,7 +2,8 @@ import { DiceService } from './core/dice.js';
 import { load, save, defaultSave } from './core/store.js';
 import { resetStats } from './core/stats.js';
 import { applyTheme } from './ui/theme.js';
-import { tokenPosition } from './core/board.js';
+import { tokenPosition, rotate, ringCell } from './core/board.js';
+import { toScreen } from './ui/render.js';
 import { initBackground, enterScreen, refresh as refreshBackground, debug as bgDebug } from './ui/bg.js';
 import { configure, lifecycle, audio, debug as audioDebug } from './ui/audio.js';
 import { analyse as analyseMusic } from './ui/music.js';
@@ -23,7 +24,13 @@ const app = {
 app.dice = new DiceService(app.data.dice);
 app.persist = () => save(storage, app.data);
 app.applySettings = () => { applyTheme(app.data.settings); configure(app.data.settings); refreshBackground(); };
-app.show = (el) => { if (app.overlay) { app.overlay.replaceChildren(el); return; } cancelAnimationFrame(app.raf); app.raf = 0; $app.replaceChildren(el); enterScreen(el.dataset.screen === 'game'); };
+// Re-rendering the SAME screen (a toggle, a style button...) keeps its scroll position instead of jumping back to the top.
+const scrollOf = (root) => { const b = root.querySelector('.body'); return { name: (root.querySelector('[data-screen]') || {}).dataset ? root.querySelector('[data-screen]').dataset.screen : '', top: b ? b.scrollTop : 0, card: root.scrollTop }; };
+app.show = (el) => {
+  const host = app.overlay || $app, prev = scrollOf(host), same = prev.name && prev.name === el.dataset.screen;
+  if (app.overlay) { app.overlay.replaceChildren(el); } else { cancelAnimationFrame(app.raf); app.raf = 0; $app.replaceChildren(el); enterScreen(el.dataset.screen === 'game'); }
+  if (same) { const b = el.querySelector('.body'); if (b) b.scrollTop = prev.top; if (app.overlay) app.overlay.scrollTop = prev.card; }
+};
 app.stopMatch = () => { if (app.match) { app.match.stop(); app.match = null; } cancelAnimationFrame(app.raf); app.raf = 0; };
 app.persistMatch = (m) => G.persistMatch(app, m);
 app.finishMatch = (m) => G.finishMatch(app, m);
@@ -53,7 +60,7 @@ globalThis.__ludoBack = () => {
   const back = screen.querySelector('.head .iconbtn'); if (back) back.click(); else app.nav.home();
   return true;
 };
-if (app.e2e) { audio.trace = []; app.audioDebug = { ...audioDebug, trace: audio.trace, analyseMusic }; app.geometry = { tokenPosition }; app.bgDebug = bgDebug; }
+if (app.e2e) { audio.trace = []; app.audioDebug = { ...audioDebug, trace: audio.trace, analyseMusic }; app.geometry = { tokenPosition, rotate, toScreen, ringCell };  app.bgDebug = bgDebug; }
 globalThis.__ludo = app;       // read-only handle used by the automated UI tests
 const flush = () => { if (app.match && !app.match.over) app.persistMatch(app.match); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); lifecycle(document.hidden); });

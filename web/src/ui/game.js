@@ -53,7 +53,7 @@ export function launch(app, cfg, game) {
     const pct = h('span', { class: 'pct' }, '0%'), fill = h('i', { style: 'width:0%' });
     dies[seat] = h('button', { class: 'die', 'aria-label': p ? `${p.name}: roll the dice` : 'dice', disabled: true, 'data-seat': info.no, onclick: () => m.humanRoll() }, makeCube());
     setDie(seat, 0);
-    const mid = h('div', { class: 'gmid' }, h('div', { class: 'gname' }, p ? p.name : ''), h('div', { class: 'pbar' }, h('span', { class: 'flag' }, icon('flag')), fill, pct));
+    const mid = h('div', { class: 'gmid' }, h('div', { class: 'gname' }, p ? p.name : ''), h('div', { class: 'pbar' }, h('span', { class: 'flag' }, icon('flag')), h('div', { class: 'ptrack' }, fill, pct)));
     const group = h('div', { class: 'ggroup' }, ...(left ? [mid, p ? avatarEl(p.avatar, 58, 'gav') : h('span')] : [p ? avatarEl(p.avatar, 58, 'gav') : h('span'), mid]));
     // the die sits on the OUTER edge of the panel; the name/progress block and the avatar sit together on the inner side
     panels[seat] = { el: h('div', { class: `gp ${left ? 'left' : 'right'} ${top ? 'top' : 'bot'} ${p ? '' : 'empty'}`, 'data-seat': info.no, style: `--c:${SEAT_COLORS[seat]};--c-rgb:${rgbOf(SEAT_COLORS[seat])}` },

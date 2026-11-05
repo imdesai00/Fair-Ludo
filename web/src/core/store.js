@@ -75,8 +75,8 @@ export function normalizeSave(raw) {
     variants: Object.fromEntries(SOUND_EVENTS.map((e) => [e, Number.isInteger(s.variants && s.variants[e]) && s.variants[e] >= 0 && s.variants[e] < VARIANT_COUNT ? s.variants[e] : 0])),
     theme: Number.isInteger(s.theme) && s.theme >= 0 && s.theme < THEME_COUNT ? s.theme : 0,
     appearance: APPEARANCES.includes(s.appearance) ? s.appearance : 'system',
-    glass: { mode: GLASS_MODES.includes(g.mode) ? g.mode : dg.mode, blur: clampInt(g.blur, 0, 40, dg.blur), transparency: clampInt(g.transparency, 10, 90, dg.transparency),
-      progressive: g.progressive !== false },
+    glass: { mode: GLASS_MODES.includes(g.mode) ? g.mode : dg.mode, blur: clampInt(g.blur, 4, 40, dg.blur), transparency: dg.transparency,
+      progressive: true },
     bg: { kind: s.bg && (s.bg.kind === 'theme' || ART_KINDS.includes(s.bg.kind)) ? s.bg.kind : 'theme', rotate: !!(s.bg && s.bg.rotate), game: s.bg && s.bg.game === 'static' ? 'static' : 'live', live: s.bg && (s.bg.live === 'theme' || LIVE_KINDS.includes(s.bg.live)) ? s.bg.live : 'theme' },
   };
   const seen = new Set();

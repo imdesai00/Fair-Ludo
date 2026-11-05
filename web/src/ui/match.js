@@ -6,11 +6,14 @@ import { clockSeed } from '../core/prng.js';
 import { sfx } from './audio.js';
 import { boardPalette, SEAT_COLORS } from './theme.js';
 import { SEAT_INFO } from '../core/seats.js';
-import { paintStatic, drawToken, toScreen, fromScreen } from './render.js';
+import { paintStatic, drawToken, toScreen, fromScreen, YARD_WHITE } from './render.js';
 import { stackLayout } from './stack.js';
 
 const sleepReal = (ms) => new Promise((r) => setTimeout(r, ms));
 const FACE_CYCLE = [3, 5, 2, 6, 1, 4];       // fixed cosmetic tumble order, deliberately not random
+
+const YARD_COIN = 1.36;      // coins waiting in the yard are drawn larger (they fit their coloured spot)
+const YARD_WHITE_CELLS = YARD_WHITE;
 
 export class MatchController {
   /** match = {players: [4 x null | {id, name, avatar, bot, seatNo}], mstats?}  (indexed by ENGINE seat) */
@@ -32,7 +35,7 @@ export class MatchController {
   syncPositions() {
     for (let s = 0; s < SEATS; s++) for (let t = 0; t < TOKENS; t++) {
       const p = tokenPosition(s, t, this.game.getProgress(s, t));
-      this.pos[tokenSlot(s, t)] = { x: p.x, y: p.y, lift: 0, dx: 0, dy: 0, sc: 1, moving: false, home: this.game.getProgress(s, t) === HOME };
+      this.pos[tokenSlot(s, t)] = { x: p.x, y: p.y, lift: 0, dx: 0, dy: 0, sc: 1, moving: false, home: this.game.getProgress(s, t) === HOME, base: this.game.getProgress(s, t) === IN_BASE };
     }
   }
   tween(ms, fn) {
@@ -106,7 +109,7 @@ export class MatchController {
         case 'Rolled': if (e.value === 6) sfx.six(); await this.sleep(120); break;
         case 'NoLegalMove': sfx.noMove(); await this.sleep(500); break;
         case 'TokenReleased': {
-          sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot]; from.moving = true;
+          sfx.release(); const slot = tokenSlot(e.seat, e.token), to = tokenPosition(e.seat, e.token, 0), from = this.pos[slot]; from.moving = true; from.base = false;
           await this.tween(330, (k) => { from.x += (to.x - from.x) * k; from.y += (to.y - from.y) * k; from.lift = Math.sin(k * Math.PI) * 10; });
           from.lift = 0; from.moving = false; break;
         }
@@ -125,7 +128,7 @@ export class MatchController {
 
   async walk(seat, token, from, to) {
     const slot = tokenSlot(seat, token), p = this.pos[slot];
-    p.moving = true; p.home = false;
+    p.moving = true; p.home = false; p.base = false;
     for (let step = from + 1; step <= to; step++) {
       const a = { x: p.x, y: p.y }, b = tokenPosition(seat, token, step);
       sfx.step();
@@ -150,7 +153,7 @@ export class MatchController {
   }
 
   async traceBack(seat, token, fromProgress) {
-    const p = this.pos[tokenSlot(seat, token)]; p.moving = true; p.home = false;
+    const p = this.pos[tokenSlot(seat, token)]; p.moving = true; p.home = false; p.base = false;
     const pts = [];
     for (let step = fromProgress; step >= 0; step--) pts.push(tokenPosition(seat, token, step));
     pts.push(tokenPosition(seat, token, IN_BASE));            // the yard slot
@@ -164,7 +167,7 @@ export class MatchController {
       p.lift = 5 + Math.abs(Math.sin(d * Math.PI)) * 6 + Math.sin(k * Math.PI) * 6;      // a little hop per square, higher mid-way
       this.trail(p, seat);
     });
-    p.lift = 0; p.moving = false; p.pop = 0.35; sfx.killedLand();
+    p.lift = 0; p.moving = false; p.base = true; p.pop = 0.35; sfx.killedLand();
     this.burst(p.x, p.y, SEAT_COLORS[seat], 6);
   }
 
@@ -183,14 +186,10 @@ export class MatchController {
   drawYardPulse(ctx, size, theme) {
     const g = this.game, seat = g.currentSeat; if (g.phase === Phase.GameOver || !this.players[seat]) return;
     const c = size / 15, a = toScreen(size, ...Object.values(rotate(-0.5, -0.5, seat))), b = toScreen(size, ...Object.values(rotate(5.5, 5.5, seat)));
-    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), w = c * 6, pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.004);
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    const gr = ctx.createRadialGradient(x0 + w / 2, y0 + w / 2, w * 0.1, x0 + w / 2, y0 + w / 2, w * 0.78);
-    gr.addColorStop(0, `rgba(255,255,255,${0.1 + 0.2 * pulse})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = gr; ctx.fillRect(x0, y0, w, w);
-    ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = c * (0.1 + 0.08 * pulse); ctx.strokeStyle = `rgba(255,255,255,${0.35 + 0.5 * pulse})`;
-    ctx.shadowColor = theme.seats[seat]; ctx.shadowBlur = c * (0.5 + 0.7 * pulse); ctx.strokeRect(x0 + c * 0.1, y0 + c * 0.1, w - c * 0.2, w - c * 0.2);
-    ctx.restore();
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), w = c * 6, pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.004), inner = c * YARD_WHITE_CELLS, ix = x0 + (w - inner) / 2, iy = y0 + (w - inner) / 2;
+    // only the coloured band of the yard brightens, and only very slightly (no border, no glow)
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, w); ctx.rect(ix, iy, inner, inner);
+    ctx.fillStyle = `rgba(255,255,255,${0.03 + 0.1 * pulse})`; ctx.fill('evenodd'); ctx.restore();
   }
 
   draw(canvas, dt) {
@@ -216,7 +215,7 @@ export class MatchController {
       (groups.get(k) || groups.set(k, []).get(k)).push(p);
     }
     const ease = 1 - Math.exp(-dt / 70);
-    for (const p of this.pos) { p.tdx = 0; p.tdy = 0; p.tsc = p.home ? 0.62 : 1; }
+    for (const p of this.pos) { p.tdx = 0; p.tdy = 0; p.tsc = p.home ? 0.62 : p.base ? YARD_COIN : 1; }
     for (const arr of groups.values()) {
       if (arr.length < 2) continue;
       const L = stackLayout(arr.length);
@@ -248,7 +247,7 @@ export class MatchController {
       const q = toScreen(size, p.x, p.y), ox = q.x + p.dx * c, oy = q.y + p.dy * c;     // stack offsets are in screen space
       const hl = s === g.currentSeat && this.highlight.includes(t), pulse = 0.5 + 0.5 * Math.sin(this.tNow * 0.0065);
       const bob = hl ? Math.abs(Math.sin(this.tNow * 0.0065)) * c * 0.12 : 0;
-      drawToken(ctx, ox, oy, c * 0.38, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc * (1 + (p.pop || 0) * 0.5), hl ? 0.55 + 0.45 * pulse : 0);
+      drawToken(ctx, ox, oy, c * 0.355, theme.seats[s], theme.seatDark[s], theme.line, (p.lift * c) / 28 + bob, p.sc * (1 + (p.pop || 0) * 0.5), hl ? 0.55 + 0.45 * pulse : 0);
     }
     this.rings = this.rings.filter((r) => r.t < 1);
     for (const r of this.rings) { r.t += dt / 520; const q = toScreen(size, r.x, r.y); ctx.beginPath(); ctx.arc(q.x, q.y, c * (0.4 + r.t * 1.8), 0, 7); ctx.globalAlpha = Math.max(0, 1 - r.t); ctx.lineWidth = c * 0.16 * (1 - r.t) + 1; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1; }

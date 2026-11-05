@@ -35,7 +35,7 @@ test('a corrupt primary is never copied over a good backup', () => {
 test('hostile values are clamped; the three bots always exist', () => {
   const n = normalizeSave({ version: 2, settings: { theme: 99, appearance: 'neon', gameVolume: 900, musicVolume: -4, variants: { kill: 9, roll: 'x' }, glass: { mode: 'x', blur: 9999, transparency: -5, refraction: 'a' }, bg: { kind: 'nope', rotate: 1, game: 'x', live: 'zzz' } }, bots: [{ id: 'bot1', name: '<b>x</b>'.repeat(9) }], stats: { bot1: { played: -3, ranks: [1, 'x'], recent: [9, 1] } } });
   assert.equal(n.settings.theme, 0); assert.equal(n.settings.appearance, 'system'); assert.equal(n.settings.gameVolume, 100); assert.equal(n.settings.musicVolume, 0); assert.equal(n.settings.variants.kill, 0); assert.equal(n.settings.music, false); assert.ok(!('haptics' in n.settings) && !('reduceMotion' in n.settings) && !('botSpeed' in n.settings));
-  assert.equal(n.settings.glass.mode, 'frosted'); assert.deepEqual(n.settings.bg, { kind: 'theme', rotate: true, game: 'live', live: 'theme' }); assert.ok(!('refraction' in n.settings.glass)); assert.equal(n.settings.glass.blur, 40); assert.equal(n.settings.glass.transparency, 10);
+  assert.equal(n.settings.glass.mode, 'frosted'); assert.deepEqual(n.settings.bg, { kind: 'theme', rotate: true, game: 'live', live: 'theme' }); assert.ok(!('refraction' in n.settings.glass)); assert.equal(n.settings.glass.blur, 40); assert.equal(n.settings.glass.transparency, 55);
   assert.ok(n.bots.length === 3 && !/[<>]/.test(n.bots[0].name) && n.bots[0].name.length <= 12);
   assert.equal(n.stats.bot1.played, 0); assert.deepEqual(n.stats.bot1.ranks, [1, 0, 0, 0]); assert.deepEqual(n.stats.bot1.recent, [1]);
   assert.deepEqual(n.bots.map((b) => b.id), BOT_IDS);
